@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { downloadText } from "./CorePages";
-import type { ChatMessage, RadarConfig, StrategyBrief } from "../types";
+import type { CellGemmaResult, ChatMessage, RadarConfig, StrategyBrief } from "../types";
 
 const STARTER_PROMPTS = [
   { label: "Emerging areas", question: "Which areas are emerging?" },
@@ -16,6 +16,13 @@ const QUICK_CHIPS = [
   { lbl: "2030 forecast?", fullQ: "What is the 2030 clinical trial forecast?" },
   { lbl: "What's new?", fullQ: "What is new since the last update?" },
 ];
+
+const PERTURBATION_TYPES = [
+  "Small-Molecule Sensitizer",
+  "CRISPR Knockout / Activation",
+  "Cytokine / Immune Modulation",
+  "CAR-T / ADC Combination",
+] as const;
 
 function sourceHref(ref: string): string | null {
   if (ref.startsWith("PMID:")) {
@@ -73,7 +80,7 @@ export function AskTheRadarPage({
   onNavigate?: (page: string) => void;
 }) {
   const areaIds = Object.keys(names);
-  const [tab, setTab] = useState<"qa" | "copilot">("qa");
+  const [tab, setTab] = useState<"qa" | "copilot" | "cellgemma">("qa");
 
   // Q&A state
   const [scope, setScope] = useState<string>(areaIds.includes(lastArea) ? lastArea : "All areas");
@@ -92,7 +99,24 @@ export function AskTheRadarPage({
   const [cpMod, setCpMod] = useState<string>("Targeted / Small Molecule");
   const [briefData, setBriefData] = useState<StrategyBrief | null>(null);
 
+  // CellGemma (Gemma 4 E4B) prototype state
+  const [cgArea, setCgArea] = useState<string>(areaIds.includes("cgt_markers") ? "cgt_markers" : areaIds[0] ?? "ctdna_mrd");
+  const [cgDis, setCgDis] = useState<string>(config.DISEASES[0] ?? "Colorectal cancer");
+  const [cgPerturb, setCgPerturb] = useState<(typeof PERTURBATION_TYPES)[number]>("Small-Molecule Sensitizer");
+  const [cgCompound, setCgCompound] = useState<string>("");
+  const [cgSentenceText, setCgSentenceText] = useState<string>("");
+  const [cgLoading, setCgLoading] = useState<boolean>(false);
+  const [cgResult, setCgResult] = useState<CellGemmaResult | null>(null);
+
   const activeCpArea = areaIds.includes(cpArea) ? cpArea : areaIds[0];
+  const activeCgArea = areaIds.includes(cgArea) ? cgArea : areaIds[0];
+
+  useEffect(() => {
+    const bio = config.AREA_BIO[activeCgArea];
+    if (bio?.genes?.length) {
+      setCgSentenceText(bio.genes.join(" "));
+    }
+  }, [activeCgArea, config.AREA_BIO]);
 
   useEffect(() => {
     if (tab !== "copilot") return;
@@ -109,6 +133,41 @@ export function AskTheRadarPage({
       })
       .catch(() => {});
   }, [tab, activeCpArea, cpDis, cpPhase, cpMod]);
+
+  const runCellGemma = async () => {
+    if (cgLoading) return;
+    setCgLoading(true);
+    try {
+      const tokens = cgSentenceText
+        .split(/[\s,→]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch("/api/cellgemma-simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          areaId: activeCgArea,
+          disease: cgDis,
+          perturbationType: cgPerturb,
+          candidateCompound: cgCompound || undefined,
+          cellSentence: tokens.length ? tokens : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!data.error) setCgResult(data);
+    } catch {
+      // handled gracefully by existing state
+    } finally {
+      setCgLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === "cellgemma" && !cgResult && !cgLoading) {
+      void runCellGemma();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
 
   useEffect(() => {
     if (messages.length > 0 || loading) {
@@ -197,7 +256,7 @@ export function AskTheRadarPage({
 
   return (
     <div>
-      <h2>Ask the Radar & Strategy Copilot</h2>
+      <h2>Ask the Radar, Strategy Copilot & CellGemma Lab</h2>
 
       <div className="st-tabs">
         <button className={`st-tab ${tab === "qa" ? "active" : ""}`} onClick={() => setTab("qa")}>
@@ -206,9 +265,12 @@ export function AskTheRadarPage({
         <button className={`st-tab ${tab === "copilot" ? "active" : ""}`} onClick={() => setTab("copilot")}>
           🧭 Biomarker & Trial Strategy Copilot
         </button>
+        <button className={`st-tab ${tab === "cellgemma" ? "active" : ""}`} onClick={() => setTab("cellgemma")}>
+          🧬 CellGemma Lab (Gemma 4 E4B)
+        </button>
       </div>
 
-      {tab === "qa" ? (
+      {tab === "qa" && (
         <div>
           <div className="st-caption">
             Interactive analyst grounded in live scores, 2030 forecasts, Open Targets tractability, FDA CDx readiness,
@@ -387,7 +449,9 @@ export function AskTheRadarPage({
             </button>
           </form>
         </div>
-      ) : (
+      )}
+
+      {tab === "copilot" && (
         <div>
           <div className="st-caption">
             Generates an industry-ready Translational Biomarker & Eligibility Brief combining Open Targets gene
@@ -525,6 +589,177 @@ export function AskTheRadarPage({
               >
                 Download Strategy Brief (Markdown)
               </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "cellgemma" && (
+        <div>
+          <div className="st-caption">
+            Prototype bridge to Google DeepMind&apos;s open-source <strong>CellGemma</strong> (built on{" "}
+            <code className="inline">Gemma 4 E4B</code>, <code className="inline">google/cellgemma-e4b</code>). Converts
+            Biomarker Radar&apos;s Open Targets anchor genes into whole-gene <em>Cell Sentences</em> for virtual
+            perturbation &amp; antigen-sensitization design. Set <code className="inline">CELLGEMMA_ENDPOINT_URL</code>{" "}
+            on the server to dispatch live single-GPU residual expression predictions.
+          </div>
+
+          <div className="grid-2">
+            <div className="st-field">
+              <label>Biomarker area</label>
+              <select className="st-select" value={activeCgArea} onChange={(e) => setCgArea(e.target.value)}>
+                {areaIds.map((id) => (
+                  <option key={id} value={id}>
+                    {names[id]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="st-field">
+              <label>Target disease</label>
+              <select className="st-select" value={cgDis} onChange={(e) => setCgDis(e.target.value)}>
+                {config.DISEASES.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="st-field">
+              <label>Perturbation modality</label>
+              <select
+                className="st-select"
+                value={cgPerturb}
+                onChange={(e) => setCgPerturb(e.target.value as (typeof PERTURBATION_TYPES)[number])}
+              >
+                {PERTURBATION_TYPES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="st-field">
+              <label>Candidate compound / edit (optional)</label>
+              <input
+                className="st-input"
+                placeholder="Auto-picks top Open Targets drug if blank"
+                value={cgCompound}
+                onChange={(e) => setCgCompound(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="st-field">
+            <label>Cell Sentence (ordered active human gene tokens)</label>
+            <input
+              className="st-input"
+              placeholder="e.g. CD19 TNFRSF17 IL6 IFNG"
+              value={cgSentenceText}
+              onChange={(e) => setCgSentenceText(e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+            <button type="button" className="st-btn primary" onClick={runCellGemma} disabled={cgLoading}>
+              {cgLoading ? "Running CellGemma Prototype…" : "Run CellGemma Perturbation Prototype"}
+            </button>
+          </div>
+
+          {cgResult && (
+            <div>
+              <div className="grid-4">
+                <div className="st-metric">
+                  <div className="m-label">Model target</div>
+                  <div className="m-value" style={{ fontSize: "1.02rem" }}>
+                    {cgResult.model_id}
+                  </div>
+                </div>
+                <div className="st-metric">
+                  <div className="m-label">Whole-gene tokens</div>
+                  <div className="m-value">{cgResult.cell_sentence.length}</div>
+                </div>
+                <div className="st-metric">
+                  <div className="m-label">CDx tier</div>
+                  <div className="m-value" style={{ fontSize: "1.1rem" }}>
+                    {cgResult.cdx_tier}
+                  </div>
+                </div>
+                <div className="st-metric">
+                  <div className="m-label">Disease attrition diff</div>
+                  <div className="m-value">
+                    {cgResult.derisk_lift_pp !== null
+                      ? `${cgResult.derisk_lift_pp >= 0 ? "+" : ""}${cgResult.derisk_lift_pp.toFixed(1)} pp`
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="st-card" style={{ marginBottom: "1rem" }}>
+                {renderFormattedText(cgResult.analysis)}
+              </div>
+
+              <div>
+                <strong>CellGemma (<code className="inline">google/cellgemma-e4b</code>) Input Payload</strong>
+              </div>
+              <div className="code-block">{cgResult.cellgemma_prompt}</div>
+
+              {cgResult.anchor_targets.length > 0 && (
+                <>
+                  <h4>Open Targets Anchor Genes &amp; Drug Tractability</h4>
+                  <div className="table-wrap">
+                    <table className="st-table">
+                      <thead>
+                        <tr>
+                          <th>Gene</th>
+                          <th>Ensembl ID</th>
+                          <th>OT Score</th>
+                          <th>Pathway</th>
+                          <th>Max Stage</th>
+                          <th>Approved / Clinical Drugs</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cgResult.anchor_targets.map((t) => (
+                          <tr key={t.ensembl_id}>
+                            <td>
+                              <strong>{t.gene_symbol}</strong>
+                            </td>
+                            <td>
+                              <code className="inline">{t.ensembl_id}</code>
+                            </td>
+                            <td>{t.ot_score.toFixed(2)}</td>
+                            <td>{t.top_pathway}</td>
+                            <td>{t.max_drug_stage}</td>
+                            <td>
+                              {t.approved_drugs !== "None" ? t.approved_drugs : t.clinical_drugs}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              <details className="st-expander" style={{ marginTop: "0.75rem" }}>
+                <summary>Single-GPU Python Script (Hugging Face google/cellgemma-e4b)</summary>
+                <div className="st-expander-body">
+                  <div className="code-block" style={{ margin: 0 }}>
+                    {cgResult.python_snippet}
+                  </div>
+                  <button
+                    type="button"
+                    className="st-btn sm"
+                    style={{ alignSelf: "flex-start" }}
+                    onClick={() =>
+                      downloadText(`cellgemma_${activeCgArea}.py`, cgResult.python_snippet, "text/x-python")
+                    }
+                  >
+                    Download Python Script (.py)
+                  </button>
+                </div>
+              </details>
             </div>
           )}
         </div>

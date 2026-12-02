@@ -9,6 +9,7 @@ import {
   ctCount,
 } from "./bioinformatics.ts";
 import { generateSeedDataset, type RadarDataset } from "./dataSeed.ts";
+import { runCellGemmaPrototype, type CellGemmaRequest } from "./cellgemma.ts";
 import { answerQuestion, BM25 } from "./rag.ts";
 
 class RadarStore {
@@ -181,6 +182,10 @@ class RadarStore {
     } finally {
       this.refreshing = false;
     }
+  }
+
+  async simulateCellGemma(req: CellGemmaRequest) {
+    return runCellGemmaPrototype(this.bm25, this.dataset, req);
   }
 }
 

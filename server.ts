@@ -34,6 +34,7 @@ async function startServer() {
         gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
         xai: Boolean(process.env.XAI_API_KEY?.trim() || process.env.GROK_API_KEY?.trim()),
         anthropic: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+        cellgemmaEndpoint: Boolean(process.env.CELLGEMMA_ENDPOINT_URL?.trim()),
       },
     });
   });
@@ -108,6 +109,22 @@ async function startServer() {
   app.post("/api/refresh", async (_req, res) => {
     const result = await store.refreshData();
     res.json({ ...result, data: store.getData() });
+  });
+
+  app.post("/api/cellgemma-simulate", async (req, res) => {
+    try {
+      const { areaId, disease, perturbationType, candidateCompound, cellSentence } = req.body ?? {};
+      const result = await store.simulateCellGemma({
+        areaId: String(areaId || "cgt_markers"),
+        disease: String(disease || "Colorectal cancer"),
+        perturbationType: perturbationType || "Small-Molecule Sensitizer",
+        candidateCompound: typeof candidateCompound === "string" ? candidateCompound : undefined,
+        cellSentence: Array.isArray(cellSentence) ? cellSentence.map(String) : undefined,
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "CellGemma prototype run failed" });
+    }
   });
 
   if (process.env.NODE_ENV !== "production") {

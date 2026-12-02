@@ -269,3 +269,29 @@ export interface StrategyBrief {
   eligibility_snippet: string;
   evidence: Array<{ ref: string; area_id: string; year: number; title: string; excerpt: string; score: number }>;
 }
+
+export interface CellGemmaResult {
+  area_id: string;
+  area_name: string;
+  disease: string;
+  perturbation_type: string;
+  candidate_compound: string;
+  model_id: string;
+  execution_mode: "cellgemma-endpoint" | "gemini-grounded-prototype" | "opentargets-mechanistic-map";
+  cell_sentence: string[];
+  cellgemma_prompt: string;
+  python_snippet: string;
+  analysis: string;
+  anchor_targets: Array<{
+    gene_symbol: string;
+    ensembl_id: string;
+    ot_score: number;
+    top_pathway: string;
+    max_drug_stage: string;
+    approved_drugs: string;
+    clinical_drugs: string;
+  }>;
+  cdx_tier: string;
+  derisk_lift_pp: number | null;
+  sources: ChatSource[];
+}
