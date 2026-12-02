@@ -39,6 +39,7 @@ export function App() {
   const [pw, setPw] = useState<Record<string, number>>({});
   const [watched, setWatched] = useState<string[]>(["neuro_blood", "prs"]);
   const [lastArea, setLastArea] = useState("ctdna_mrd");
+  const [chatTab, setChatTab] = useState<"qa" | "copilot" | "cellgemma">("qa");
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<"refresh" | "bio" | null>(null);
 
@@ -352,8 +353,16 @@ export function App() {
               cdxMap={cdxMap}
               preprints={filteredData.preprints}
               docRoles={filteredData.doc_roles}
+              docs={filteredData.docs}
               names={names}
               shortNames={config.SHORT}
+              onSelectArea={setLastArea}
+              onNavigate={setPage}
+              onOpenCellGemma={(areaId) => {
+                if (areaId) setLastArea(areaId);
+                setChatTab("cellgemma");
+                setPage("Ask the Radar");
+              }}
             />
           )}
           {page === "Therapeutic areas" && (
@@ -382,6 +391,8 @@ export function App() {
               lastArea={lastArea}
               onSelectArea={setLastArea}
               onNavigate={setPage}
+              activeTab={chatTab}
+              onTabChange={setChatTab}
             />
           )}
 

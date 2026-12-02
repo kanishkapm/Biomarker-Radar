@@ -747,3 +747,110 @@ code.inline {
   border-top: 1px solid var(--line);
   padding-top: 1rem;
 }
+
+/* ---------- interactive knowledge graph ---------- */
+.kg-shell {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 1rem 1.1rem;
+  margin: 0.75rem 0 1.4rem;
+}
+
+.kg-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.kg-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.kg-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+  font-size: 0.8rem;
+  color: #C9D6E2;
+}
+
+.kg-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.kg-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.kg-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+.kg-grid.with-inspector {
+  grid-template-columns: minmax(0, 1fr) 310px;
+}
+
+@media (max-width: 960px) {
+  .kg-grid.with-inspector {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kg-canvas-wrap {
+  background: radial-gradient(circle at 50% 45%, rgba(31, 181, 201, 0.07), rgba(4, 8, 15, 0.9) 75%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.kg-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.kg-inspector {
+  background: #070E19;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0.95rem 1rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.kg-triple-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.kg-triple-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: #DCE8F2;
+  padding: 0.28rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}

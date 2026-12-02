@@ -72,15 +72,24 @@ export function AskTheRadarPage({
   lastArea,
   onSelectArea,
   onNavigate,
+  activeTab,
+  onTabChange,
 }: {
   config: RadarConfig;
   names: Record<string, string>;
   lastArea: string;
   onSelectArea?: (areaId: string) => void;
   onNavigate?: (page: string) => void;
+  activeTab?: "qa" | "copilot" | "cellgemma";
+  onTabChange?: (tab: "qa" | "copilot" | "cellgemma") => void;
 }) {
   const areaIds = Object.keys(names);
-  const [tab, setTab] = useState<"qa" | "copilot" | "cellgemma">("qa");
+  const [localTab, setLocalTab] = useState<"qa" | "copilot" | "cellgemma">(activeTab ?? "qa");
+  const tab = activeTab ?? localTab;
+  const setTab = (next: "qa" | "copilot" | "cellgemma") => {
+    setLocalTab(next);
+    onTabChange?.(next);
+  };
 
   // Q&A state
   const [scope, setScope] = useState<string>(areaIds.includes(lastArea) ? lastArea : "All areas");
@@ -100,7 +109,9 @@ export function AskTheRadarPage({
   const [briefData, setBriefData] = useState<StrategyBrief | null>(null);
 
   // CellGemma (Gemma 4 E4B) prototype state
-  const [cgArea, setCgArea] = useState<string>(areaIds.includes("cgt_markers") ? "cgt_markers" : areaIds[0] ?? "ctdna_mrd");
+  const [cgArea, setCgArea] = useState<string>(
+    areaIds.includes(lastArea) ? lastArea : areaIds.includes("cgt_markers") ? "cgt_markers" : areaIds[0] ?? "ctdna_mrd",
+  );
   const [cgDis, setCgDis] = useState<string>(config.DISEASES[0] ?? "Colorectal cancer");
   const [cgPerturb, setCgPerturb] = useState<(typeof PERTURBATION_TYPES)[number]>("Small-Molecule Sensitizer");
   const [cgCompound, setCgCompound] = useState<string>("");
@@ -110,6 +121,12 @@ export function AskTheRadarPage({
 
   const activeCpArea = areaIds.includes(cpArea) ? cpArea : areaIds[0];
   const activeCgArea = areaIds.includes(cgArea) ? cgArea : areaIds[0];
+
+  useEffect(() => {
+    if (tab === "cellgemma" && areaIds.includes(lastArea)) {
+      setCgArea(lastArea);
+    }
+  }, [tab, lastArea]);
 
   useEffect(() => {
     const bio = config.AREA_BIO[activeCgArea];
@@ -670,9 +687,9 @@ export function AskTheRadarPage({
             <div>
               <div className="grid-4">
                 <div className="st-metric">
-                  <div className="m-label">Model target</div>
+                  <div className="m-label">HF decoder loaded</div>
                   <div className="m-value" style={{ fontSize: "1.02rem" }}>
-                    {cgResult.model_id}
+                    {cgResult.decoder_dataset} ({cgResult.decoder_gene_count.toLocaleString()} genes)
                   </div>
                 </div>
                 <div className="st-metric">
@@ -699,8 +716,45 @@ export function AskTheRadarPage({
                 {renderFormattedText(cgResult.analysis)}
               </div>
 
+              {cgResult.mean_shift_genes.length > 0 && (
+                <>
+                  <h4>
+                    Live CellGemma Mean-Shift Baseline (<code className="inline">decoders/{cgResult.decoder_dataset}/mean_delta_global.json</code>)
+                  </h4>
+                  <div className="table-wrap" style={{ marginBottom: "1rem" }}>
+                    <table className="st-table">
+                      <thead>
+                        <tr>
+                          <th>Gene token</th>
+                          <th>Mean global delta</th>
+                          <th>Baseline shift</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cgResult.mean_shift_genes.map((g) => (
+                          <tr key={g.gene}>
+                            <td>
+                              <strong>{g.gene}</strong>
+                            </td>
+                            <td>
+                              <code className="inline">
+                                {g.mean_delta >= 0 ? "+" : ""}
+                                {g.mean_delta.toFixed(5)}
+                              </code>
+                            </td>
+                            <td>
+                              {g.direction === "up" ? "↑ Upregulated" : g.direction === "down" ? "↓ Downregulated" : "• Near baseline"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
               <div>
-                <strong>CellGemma (<code className="inline">google/cellgemma-e4b</code>) Input Payload</strong>
+                <strong>Official CellGemma (<code className="inline">google/cellgemma-e4b</code>) Prompt Payload</strong>
               </div>
               <div className="code-block">{cgResult.cellgemma_prompt}</div>
 

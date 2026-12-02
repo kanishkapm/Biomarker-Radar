@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { BioNetworkChart, QuadrantChart } from "../components/Charts";
+import { QuadrantChart } from "../components/Charts";
+import { KnowledgeGraph } from "../components/KnowledgeGraph";
 import { PlotlyChart } from "../components/PlotlyChart";
 import type {
   AreaScoreRow,
@@ -743,21 +744,30 @@ export function TargetsBioPage({
   cdxMap,
   preprints,
   docRoles,
+  docs,
   names,
   shortNames,
+  onSelectArea,
+  onNavigate,
+  onOpenCellGemma,
 }: {
   bioTargets: BioTargetRow[];
   cdxList: CdxReadinessRow[];
   cdxMap: Record<string, string>;
   preprints: PreprintRow[];
   docRoles: DocRoleRow[];
+  docs: DocRecord[];
   names: Record<string, string>;
   shortNames: Record<string, string>;
+  onSelectArea?: (areaId: string) => void;
+  onNavigate?: (page: string) => void;
+  onOpenCellGemma?: (areaId?: string) => void;
 }) {
   const areaIds = Object.keys(names);
   const [netScope, setNetScope] = useState<string>("All areas");
   const [modFilter, setModFilter] = useState<string>("All");
   const [stageFilter, setStageFilter] = useState<string>("All");
+  const [roleFilter, setRoleFilter] = useState<string>("All");
 
   const uniqueGenes = new Set(bioTargets.map((b) => b.gene_symbol)).size;
   const totalDrugs = Array.from(
@@ -765,6 +775,7 @@ export function TargetsBioPage({
   ).reduce((a, b) => a + b, 0);
   const clearedCdx = Object.values(cdxMap).filter((v) => v.startsWith("FDA-Cleared")).length;
   const ppTotal = preprints.reduce((s, p) => s + p.preprints_now, 0);
+  const uniquePathways = new Set(bioTargets.map((b) => b.top_pathway).filter((p) => p && p !== "—")).size;
 
   const netDf = netScope === "All areas" ? bioTargets : bioTargets.filter((b) => b.area_id === netScope);
   let tShow = [...netDf];
@@ -783,38 +794,73 @@ export function TargetsBioPage({
     x: areaIds.map((aid) => docRoles.filter((r) => r.area_id === aid && r.role === role).length),
   }));
 
+  // Modality tractability breakdown by area
+  const tractAreas = areaIds.filter((aid) => bioTargets.some((b) => b.area_id === aid));
+  const tractTraces = [
+    {
+      type: "bar",
+      name: "Small molecule tractable",
+      x: tractAreas.map((aid) => shortNames[aid] ?? aid),
+      y: tractAreas.map((aid) => bioTargets.filter((b) => b.area_id === aid && b.sm_tractable).length),
+      marker: { color: "#1FB5C9" },
+    },
+    {
+      type: "bar",
+      name: "Antibody tractable",
+      x: tractAreas.map((aid) => shortNames[aid] ?? aid),
+      y: tractAreas.map((aid) => bioTargets.filter((b) => b.area_id === aid && b.ab_tractable).length),
+      marker: { color: "#F3A712" },
+    },
+    {
+      type: "bar",
+      name: "PROTAC tractable",
+      x: tractAreas.map((aid) => shortNames[aid] ?? aid),
+      y: tractAreas.map((aid) => bioTargets.filter((b) => b.area_id === aid && b.protac_tractable).length),
+      marker: { color: "#A78BFA" },
+    },
+  ];
+
+  const docById = new Map(docs.map((d) => [d.doc_id, d]));
+  const filteredRoles = (roleFilter === "All" ? docRoles : docRoles.filter((r) => r.role === roleFilter))
+    .filter((r) => netScope === "All areas" || r.area_id === netScope)
+    .slice(0, 16);
+
   const ppMap = new Map(preprints.map((p) => [p.area_id, p]));
 
   return (
     <div>
-      <h2>Bioinformatics, drug discovery & CDx readiness</h2>
+      <h2>Bioinformatics, Knowledge Graph &amp; CDx Readiness</h2>
       <div className="st-caption">
-        Connects biomarker areas to Open Targets gene-pathway-drug tractability, clinical biomarker roles,
-        bioRxiv/medRxiv preprints, and FDA companion diagnostic readiness.
+        Interactive biomedical knowledge graph linking biomarker areas to Open Targets genes, Reactome pathways,
+        clinical/approved drugs, FDA CDx readiness, and literature biomarker roles.
       </div>
 
-      <div className="grid-4">
+      <div className="grid-5">
         <div className="st-metric">
           <div className="m-label">Anchored genes</div>
           <div className="m-value">{uniqueGenes}</div>
+        </div>
+        <div className="st-metric">
+          <div className="m-label">Reactome pathways</div>
+          <div className="m-value">{uniquePathways}</div>
         </div>
         <div className="st-metric">
           <div className="m-label">Clinical / approved drugs</div>
           <div className="m-value">{totalDrugs}</div>
         </div>
         <div className="st-metric">
-          <div className="m-label">FDA-cleared CDx/IVD areas</div>
+          <div className="m-label">FDA-cleared CDx areas</div>
           <div className="m-value">{clearedCdx}</div>
         </div>
         <div className="st-metric">
-          <div className="m-label">Preprints tracked (bioRxiv/medRxiv)</div>
+          <div className="m-label">Preprints (bioRxiv/medRxiv)</div>
           <div className="m-value">{ppTotal ? ppTotal.toLocaleString() : "Sync Bio & CDx"}</div>
         </div>
       </div>
 
-      <h3>Gene – biomarker – disease network</h3>
+      <h3>Interactive Biomedical Knowledge Graph (Area → Gene → Pathway → Drug → Disease)</h3>
       <div className="st-field" style={{ maxWidth: 420 }}>
-        <label>Filter network by biomarker area</label>
+        <label>Filter network &amp; tables by biomarker area</label>
         <select className="st-select" value={netScope} onChange={(e) => setNetScope(e.target.value)}>
           <option value="All areas">All areas</option>
           {areaIds.map((id) => (
@@ -824,9 +870,38 @@ export function TargetsBioPage({
           ))}
         </select>
       </div>
-      <BioNetworkChart targets={netDf} names={names} shortNames={shortNames} />
+      <KnowledgeGraph
+        targets={netDf}
+        cdxList={cdxList}
+        names={names}
+        shortNames={shortNames}
+        scopeArea={netScope}
+        onSelectArea={setNetScope}
+        onOpenExplorer={(areaId) => {
+          onSelectArea?.(areaId);
+          onNavigate?.("Area explorer");
+        }}
+        onOpenCellGemma={(areaId) => {
+          if (onOpenCellGemma) onOpenCellGemma(areaId);
+          else onNavigate?.("Ask the Radar");
+        }}
+      />
 
-      <h3>Target tractability & drug discovery pipeline (Open Targets v4)</h3>
+      <h3>Modality Tractability Landscape Across Biomarker Areas</h3>
+      {tractAreas.length > 0 && (
+        <PlotlyChart
+          data={tractTraces}
+          layout={{
+            title: "Open Targets druggability by modality (Small Molecule, Antibody, PROTAC)",
+            barmode: "group",
+            height: 360,
+            margin: { l: 45, r: 20, t: 45, b: 95 },
+            yaxis: { title: "Tractable anchor genes", gridcolor: "rgba(160,185,205,0.08)" },
+          }}
+        />
+      )}
+
+      <h3>Target tractability &amp; drug discovery pipeline (Open Targets v4)</h3>
       <div className="grid-2">
         <div className="st-field">
           <label>Filter by modality tractability</label>
@@ -885,7 +960,7 @@ export function TargetsBioPage({
         </table>
       </div>
 
-      <h3>Clinical biomarker roles & named entities (from evidence corpus)</h3>
+      <h3>Clinical biomarker roles &amp; named entities (from evidence corpus)</h3>
       {docRoles.length > 0 && (
         <PlotlyChart
           data={roleTraces}
@@ -899,7 +974,52 @@ export function TargetsBioPage({
         />
       )}
 
-      <h3>FDA CDx / IVD readiness & preprint velocity</h3>
+      <div className="chip-list" style={{ margin: "0.65rem 0 0.75rem" }}>
+        {["All", ...roles].map((r) => (
+          <button
+            key={r}
+            type="button"
+            className={`chip-btn ${roleFilter === r ? "selected" : ""}`}
+            onClick={() => setRoleFilter(r)}
+          >
+            {r}
+          </button>
+        ))}
+      </div>
+
+      {filteredRoles.length > 0 && (
+        <div className="table-wrap">
+          <table className="st-table">
+            <thead>
+              <tr>
+                <th>Record</th>
+                <th>Area</th>
+                <th>Clinical role</th>
+                <th>Extracted entities</th>
+                <th>Title</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRoles.map((r) => {
+                const doc = docById.get(r.doc_id);
+                return (
+                  <tr key={r.doc_id}>
+                    <td>
+                      <code className="inline">{doc?.ref ?? r.doc_id}</code>
+                    </td>
+                    <td>{shortNames[r.area_id] ?? r.area_id}</td>
+                    <td>{r.role}</td>
+                    <td>{r.entities || "—"}</td>
+                    <td>{doc?.title ?? "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h3>FDA CDx / IVD readiness &amp; preprint velocity</h3>
       <div className="table-wrap">
         <table className="st-table">
           <thead>

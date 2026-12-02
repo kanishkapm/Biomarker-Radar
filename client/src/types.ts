@@ -277,7 +277,14 @@ export interface CellGemmaResult {
   perturbation_type: string;
   candidate_compound: string;
   model_id: string;
-  execution_mode: "cellgemma-endpoint" | "gemini-grounded-prototype" | "opentargets-mechanistic-map";
+  decoder_dataset: string;
+  decoder_gene_count: number;
+  mean_shift_genes: Array<{
+    gene: string;
+    mean_delta: number;
+    direction: "up" | "down" | "neutral";
+  }>;
+  execution_mode: "cellgemma-endpoint" | "gemini-grounded-prototype" | "hf-mean-shift-baseline";
   cell_sentence: string[];
   cellgemma_prompt: string;
   python_snippet: string;
