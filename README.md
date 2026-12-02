@@ -1,5 +1,7 @@
 # Biomarker Radar
 
+**Live Web App:** [Launch Biomarker Radar](https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app)
+
 Biomarker Radar tracks clinical biomarker innovation across **17 biomarker areas** (ctDNA/MRD, liquid biopsy, neurodegeneration blood markers, WES/WGS, polygenic risk scores, microbiome, AI pathology, pharmacogenomics, companion diagnostics, and more). It scores **momentum**, **clinical maturity**, and **innovation potential**, forecasts 5-year clinical trial volume with rolling backtests, maps global trial activity, uncovers **research white space**, enriches targets via **Open Targets**, **Europe PMC**, **openFDA PMA**, and **ClinicalTrials.gov**, and provides an interactive **Ask the Radar** Q&A + **Strategy Copilot**.
 
 ## Dashboard Views
@@ -85,6 +87,32 @@ npm run lint           # TypeScript type-check (tsc --noEmit)
 npm run build          # Build client bundle into dist/
 NODE_ENV=production npm start
 ```
+
+## Turning Biomarker Radar into a Product
+
+The current app already covers the core intelligence engine, live external API enrichment, interactive Q&A, and strategy brief generation. To evolve it into a commercial precision-medicine intelligence SaaS product:
+
+1. **Multi-User Workspaces & Persistence:** Add user authentication, saved biomarker watchlists, custom disease/query configurations, and shareable Strategy Brief workspaces backed by Firestore or PostgreSQL.
+2. **Automated Scheduled Ingestion:** Move data refresh from on-demand in-memory syncing to a scheduled Cloud Run / worker job writing daily PubMed, ClinicalTrials.gov v2, Open Targets, and openFDA snapshots into persistent storage with weekly email/Slack digest alerts.
+3. **Exportable Team Deliverables:** Expand the Strategy Copilot Markdown briefs into branded PDF/DOCX executive readouts, slide summaries, and programmatic REST/API access for biopharma competitive-intelligence and translational teams.
+4. **CellGemma (Gemma 4 E4B) Virtual Perturbation Engine:** Connect a single-GPU inference microservice running Google DeepMind's open-source **CellGemma** model (see below) to pair macro trial/literature trends with single-cell mechanistic predictions.
+
+## How CellGemma (Gemma 4 E4B) Helps Biomarker Radar
+
+Google DeepMind's **CellGemma** (Apache 2.0, built on **Gemma 4 E4B** and trained on 564M+ single-cell states with ~20,000 dedicated whole-gene tokens) models how human cells respond to small molecules, CRISPR edits, cytokines, and clinical treatments on a single modern workstation GPU. Integrating CellGemma as an inference backend adds three capabilities Biomarker Radar currently lacks:
+
+| Current Capability | CellGemma (Gemma 4 E4B) Upgrade |
+|---|---|
+| **Targets & Bio** pulls static gene tractability & approved/pipeline drugs for 32 anchor genes from Open Targets. | Run *in-silico* perturbation screens across those anchor genes to predict which small molecules or edits upregulate/downregulate target expression before wet-lab validation. |
+| **Pipeline De-risking** tracks historical trial completion vs. termination rates for biomarker-selected trials. | Simulate tumor/immune resistance mechanisms (such as low surface antigen expression like GPNMB/CD19/BCMA in CAR-T & ADC trials) to suggest combination sensitizers. |
+| **White Space & Strategy Copilot** identifies under-trialed disease × biomarker pairs from publications and generates eligibility clauses. | Score single-cell RNA-seq profiles ("cell sentences") for predicted responder vs. non-responder signatures to sharpen patient stratification and Phase 1/2 biomarker hypotheses. |
+
+Because CellGemma requires a GPU runtime for single-cell weights, it is best deployed as a dedicated single-GPU Python/vLLM microservice (via Hugging Face weights) called by `server.ts`.
+
+## Hosting & Adding the Link on GitHub
+
+- **GitHub Repository Website Link:** On GitHub (`kanishkapm/Biomarker-Radar`), click the gear icon next to **About** (top-right of the repo) and paste `https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app` in the **Website** field so anyone visiting the repository can launch the live web app in one click.
+- **Why Full-Stack Hosting Instead of Static GitHub Pages:** GitHub Pages only serves static files (`dist/`) and cannot execute the Node.js/Express backend (`server.ts`) required for `/api/ask`, `/api/sync-bio`, `/api/refresh`, or server-side `GEMINI_API_KEY`. Host the Express + Vite app on **Google Cloud Run**, **Render**, **Railway**, or keep the live **Shared App URL** linked above.
 
 ## Known Limitations
 
