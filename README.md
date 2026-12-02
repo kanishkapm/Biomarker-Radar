@@ -1,6 +1,6 @@
 # Biomarker Radar
 
-**Live Web App:** [Launch Biomarker Radar](https://ais-dev-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app) *(Development App URL — or publish via Share/Deploy in Google AI Studio to activate the Shared App URL)*
+**Live Web App:** [Launch Biomarker Radar](https://ais-dev-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app)
 
 Biomarker Radar tracks clinical biomarker innovation across **17 biomarker areas** (ctDNA/MRD, liquid biopsy, neurodegeneration blood markers, WES/WGS, polygenic risk scores, microbiome, AI pathology, pharmacogenomics, companion diagnostics, and more). It scores **momentum**, **clinical maturity**, and **innovation potential**, forecasts 5-year clinical trial volume with rolling backtests, maps global trial activity, uncovers **research white space**, enriches targets via **Open Targets**, **Europe PMC**, **openFDA PMA**, and **ClinicalTrials.gov**, and provides an interactive **Ask the Radar** Q&A + **Strategy Copilot**.
 
