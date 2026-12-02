@@ -1,5 +1,6 @@
 {
   "name": "Biomarker Radar",
   "description": "Open-data clinical biomarker intelligence dashboard scoring 17 biomarker areas on momentum, maturity, and innovation potential with forecasts, global trial maps, white-space analysis, and cited RAG Q&A.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

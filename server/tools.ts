@@ -70,10 +70,11 @@ class RadarStore {
       return {
         answer: `**Added in the update of ${maxTs}** (${totalNew} new records overall):\n\n${bullets || "_Nothing new for this area._"}`,
         mode: "update log",
+        followups: ["Which areas are emerging?", "Where are the biggest research gaps?", "Which area is closest to the clinic?"],
         sources: latest.map((x, i) => ({ n: i + 1, ref: x.ref, year: x.year, title: x.title })),
       };
     }
-    return answerQuestion(this.bm25, this.dataset.scores, question, {
+    return answerQuestion(this.bm25, this.dataset, question, {
       areaId: opts.areaId,
       apiKey: opts.apiKey,
       history: opts.history,

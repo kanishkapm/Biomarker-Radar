@@ -27,7 +27,15 @@ async function startServer() {
   app.use(express.json({ limit: "1mb" }));
 
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, status: "healthy" });
+    res.json({
+      ok: true,
+      status: "healthy",
+      providers: {
+        gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        xai: Boolean(process.env.XAI_API_KEY?.trim() || process.env.GROK_API_KEY?.trim()),
+        anthropic: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+      },
+    });
   });
 
   app.get("/api/data", (_req, res) => {

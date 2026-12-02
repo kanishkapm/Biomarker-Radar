@@ -1,14 +1,13 @@
-# local environment and caches
-.venv/
-__pycache__/
-*.pyc
-# logs and generated exports (rebuilt by the pipeline)
-outputs/
-# refresh-job scratch files (the live database data/radar.duckdb IS committed)
-data/.refresh.lock
-data/radar_refresh.duckdb
-data/radar_swap.duckdb
-data/*.wal
-# never commit secrets (Streamlit Cloud: add them under App settings -> Secrets)
-.streamlit/secrets.toml
+# Dependencies and build output
+node_modules/
+dist/
+
+# Environment secrets (keep .env.example committed)
 .env
+.env.*
+!.env.example
+
+# Local logs and temporary exports
+outputs/
+*.log
+.DS_Store

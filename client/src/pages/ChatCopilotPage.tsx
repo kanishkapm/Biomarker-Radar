@@ -1,26 +1,59 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { downloadText } from "./CorePages";
 import type { ChatMessage, RadarConfig, StrategyBrief } from "../types";
 
-const SUGGESTIONS = [
+const STARTER_PROMPTS = [
+  { label: "Emerging areas", question: "Which areas are emerging?" },
+  { label: "Closest to clinic", question: "Which area is closest to the clinic?" },
+  { label: "Research white space", question: "Where are the biggest research gaps?" },
+  { label: "Compare ctDNA vs liquid biopsy", question: "Compare ctDNA and liquid biopsy" },
+];
+
+const QUICK_CHIPS = [
   { lbl: "Emerging areas?", fullQ: "Which areas are emerging?" },
   { lbl: "Closest to clinic?", fullQ: "Which area is closest to the clinic?" },
   { lbl: "Biggest gaps?", fullQ: "Where are the biggest research gaps?" },
+  { lbl: "2030 forecast?", fullQ: "What is the 2030 clinical trial forecast?" },
   { lbl: "What's new?", fullQ: "What is new since the last update?" },
 ];
 
-function renderFormattedText(text: string) {
+function sourceHref(ref: string): string | null {
+  if (ref.startsWith("PMID:")) {
+    const id = ref.slice(5).trim();
+    return id ? `https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(id)}/` : null;
+  }
+  if (/^NCT\d+$/i.test(ref.trim())) {
+    return `https://clinicaltrials.gov/study/${encodeURIComponent(ref.trim())}`;
+  }
+  return null;
+}
+
+function renderFormattedText(text: string, onCiteClick?: (n: number) => void) {
   return text.split("\n").map((line, i) => {
-    const parts = line.split(/(\*\*[^*]+\*\*)/g);
+    const tokens = line.split(/(\*\*[^*]+\*\*|\[\d+\])/g);
     return (
       <div key={i} style={{ minHeight: line.trim() === "" ? "0.6rem" : undefined }}>
-        {parts.map((p, j) =>
-          p.startsWith("**") && p.endsWith("**") ? (
-            <strong key={j}>{p.slice(2, -2)}</strong>
-          ) : (
-            <span key={j}>{p}</span>
-          ),
-        )}
+        {tokens.map((tok, j) => {
+          if (tok.startsWith("**") && tok.endsWith("**")) {
+            return <strong key={j}>{tok.slice(2, -2)}</strong>;
+          }
+          const citeMatch = tok.match(/^\[(\d+)\]$/);
+          if (citeMatch) {
+            const n = Number(citeMatch[1]);
+            return (
+              <button
+                key={j}
+                type="button"
+                className="cite-btn"
+                title={`View source [${n}]`}
+                onClick={() => onCiteClick?.(n)}
+              >
+                [{n}]
+              </button>
+            );
+          }
+          return <span key={j}>{tok}</span>;
+        })}
       </div>
     );
   });
@@ -30,12 +63,14 @@ export function AskTheRadarPage({
   config,
   names,
   lastArea,
-  apiKey,
+  onSelectArea,
+  onNavigate,
 }: {
   config: RadarConfig;
   names: Record<string, string>;
   lastArea: string;
-  apiKey: string;
+  onSelectArea?: (areaId: string) => void;
+  onNavigate?: (page: string) => void;
 }) {
   const areaIds = Object.keys(names);
   const [tab, setTab] = useState<"qa" | "copilot">("qa");
@@ -45,6 +80,10 @@ export function AskTheRadarPage({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [openSources, setOpenSources] = useState<Record<number, boolean>>({});
+  const [highlightedSource, setHighlightedSource] = useState<{ msgIdx: number; n: number } | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   // Copilot state
   const [cpArea, setCpArea] = useState<string>(areaIds[0] ?? "ctdna_mrd");
@@ -71,6 +110,12 @@ export function AskTheRadarPage({
       .catch(() => {});
   }, [tab, activeCpArea, cpDis, cpPhase, cpMod]);
 
+  useEffect(() => {
+    if (messages.length > 0 || loading) {
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [messages, loading]);
+
   const sendQuestion = async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed || loading) return;
@@ -85,7 +130,6 @@ export function AskTheRadarPage({
         body: JSON.stringify({
           question: trimmed,
           areaId: scope === "All areas" ? null : scope,
-          apiKey: apiKey || null,
           history,
         }),
       });
@@ -96,6 +140,8 @@ export function AskTheRadarPage({
           role: "assistant",
           content: r.answer || r.error || "Unable to answer.",
           mode: r.mode,
+          detectedArea: r.detectedArea,
+          followups: Array.isArray(r.followups) ? r.followups : [],
           sources: r.sources || [],
         },
       ]);
@@ -106,7 +152,34 @@ export function AskTheRadarPage({
       ]);
     } finally {
       setLoading(false);
+      inputRef.current?.focus();
     }
+  };
+
+  const handleCitationClick = (msgIdx: number, n: number) => {
+    setOpenSources((prev) => ({ ...prev, [msgIdx]: true }));
+    setHighlightedSource({ msgIdx, n });
+    window.setTimeout(() => {
+      const el = document.getElementById(`chat-src-${msgIdx}-${n}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 60);
+  };
+
+  const handleClearChat = () => {
+    setMessages([]);
+    setOpenSources({});
+    setHighlightedSource(null);
+    inputRef.current?.focus();
+  };
+
+  const handleOpenInExplorer = (areaId: string) => {
+    onSelectArea?.(areaId);
+    onNavigate?.("Area explorer");
+  };
+
+  const handleOpenInCopilot = (areaId: string) => {
+    setCpArea(areaId);
+    setTab("copilot");
   };
 
   const mdBrief = briefData
@@ -138,8 +211,9 @@ export function AskTheRadarPage({
       {tab === "qa" ? (
         <div>
           <div className="st-caption">
-            Grounded answers: retrieval over recent PubMed abstracts and trial records, combined with the model's own
-            scores. Every claim is tied to a numbered source.
+            Interactive analyst grounded in live scores, 2030 forecasts, Open Targets tractability, FDA CDx readiness,
+            and indexed PubMed / ClinicalTrials.gov records. Click any citation badge <code className="inline">[1]</code>{" "}
+            to inspect the source record.
           </div>
 
           <div className="st-field" style={{ maxWidth: 420 }}>
@@ -154,46 +228,144 @@ export function AskTheRadarPage({
             </select>
           </div>
 
-          <div style={{ display: "flex", gap: "0.55rem", flexWrap: "wrap", marginBottom: "1rem" }}>
-            {SUGGESTIONS.map((s) => (
-              <button key={s.lbl} className="st-btn sm" onClick={() => sendQuestion(s.fullQ)}>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+            {QUICK_CHIPS.map((s) => (
+              <button key={s.lbl} className="st-btn sm" onClick={() => sendQuestion(s.fullQ)} disabled={loading}>
                 {s.lbl}
               </button>
             ))}
-            <button className="st-btn sm" onClick={() => setMessages([])}>
-              Clear chat
-            </button>
+            {messages.length > 0 && (
+              <button className="st-btn sm" onClick={handleClearChat}>
+                Clear chat
+              </button>
+            )}
           </div>
 
+          {messages.length === 0 && (
+            <div className="chat-welcome">
+              <strong>Start a grounded conversation</strong>
+              <div className="st-caption" style={{ marginBottom: 0 }}>
+                Ask multi-turn questions about emerging biomarkers, clinical maturity, target genes, 2030 projections,
+                or disease white space. Pick a starter question or type below:
+              </div>
+              <div className="starter-grid">
+                {STARTER_PROMPTS.map((item) => (
+                  <button
+                    key={item.question}
+                    type="button"
+                    className="starter-card"
+                    onClick={() => sendQuestion(item.question)}
+                    disabled={loading}
+                  >
+                    <div style={{ fontWeight: 600, color: "#9EEAF4", marginBottom: "0.2rem" }}>{item.label}</div>
+                    <div>{item.question}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div>
-            {messages.map((m, idx) => (
-              <div className={`chat-msg ${m.role}`} key={idx}>
-                <div className="chat-avatar">{m.role === "user" ? "👤" : "🎯"}</div>
-                <div className="chat-body">
-                  {renderFormattedText(m.content)}
-                  {m.mode && (
-                    <div className="st-caption" style={{ marginTop: "0.45rem" }}>
-                      Mode: {m.mode}
-                      {!["claude", "grok", "update log"].some((p) => m.mode!.startsWith(p)) &&
-                        " · add a Grok or Claude API key in the sidebar for written answers"}
-                    </div>
-                  )}
-                  {m.sources && m.sources.length > 0 && (
-                    <details className="st-expander" style={{ marginTop: "0.5rem" }}>
-                      <summary>Sources ({m.sources.length})</summary>
-                      <div className="st-expander-body">
-                        {m.sources.map((s) => (
-                          <div key={s.n} style={{ fontSize: "0.84rem", color: "#C9D6E2" }}>
-                            [{s.n}] <strong>{s.ref}</strong> ({s.year}) — {s.title}
-                          </div>
+            {messages.map((m, idx) => {
+              const isLatestAssistant = m.role === "assistant" && idx === messages.length - 1;
+              const canExplore = Boolean(m.detectedArea && names[m.detectedArea]);
+              return (
+                <div className={`chat-msg ${m.role}`} key={idx}>
+                  <div className="chat-avatar">{m.role === "user" ? "👤" : "🎯"}</div>
+                  <div className="chat-body">
+                    {renderFormattedText(m.content, (n) => handleCitationClick(idx, n))}
+
+                    {m.role === "assistant" && (
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
+                        {m.mode && (
+                          <span className="st-caption" style={{ margin: 0 }}>
+                            Mode: {m.mode}
+                          </span>
+                        )}
+                        {canExplore && m.detectedArea && (
+                          <>
+                            <button
+                              type="button"
+                              className="chip-btn selected"
+                              onClick={() => handleOpenInExplorer(m.detectedArea!)}
+                            >
+                              Explore {config.SHORT[m.detectedArea] ?? names[m.detectedArea]} →
+                            </button>
+                            <button
+                              type="button"
+                              className="chip-btn"
+                              onClick={() => handleOpenInCopilot(m.detectedArea!)}
+                            >
+                              Build Strategy Brief →
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {isLatestAssistant && m.followups && m.followups.length > 0 && (
+                      <div className="followup-bar" aria-label="Suggested follow-up questions">
+                        {m.followups.map((fq) => (
+                          <button
+                            key={fq}
+                            type="button"
+                            className="chip-btn"
+                            disabled={loading}
+                            onClick={() => sendQuestion(fq)}
+                          >
+                            ↪ {fq}
+                          </button>
                         ))}
                       </div>
-                    </details>
-                  )}
+                    )}
+
+                    {m.sources && m.sources.length > 0 && (
+                      <details
+                        className="st-expander"
+                        style={{ marginTop: "0.55rem" }}
+                        open={Boolean(openSources[idx])}
+                        onToggle={(e) => {
+                          const isOpen = (e.currentTarget as HTMLDetailsElement).open;
+                          setOpenSources((prev) => ({ ...prev, [idx]: isOpen }));
+                        }}
+                      >
+                        <summary>Sources ({m.sources.length})</summary>
+                        <div className="st-expander-body">
+                          {m.sources.map((s) => {
+                            const isHl = highlightedSource?.msgIdx === idx && highlightedSource?.n === s.n;
+                            const href = sourceHref(s.ref);
+                            return (
+                              <div
+                                key={s.n}
+                                id={`chat-src-${idx}-${s.n}`}
+                                className={`source-item ${isHl ? "highlighted" : ""}`}
+                              >
+                                [{s.n}]{" "}
+                                {href ? (
+                                  <a
+                                    href={href}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{ color: "#9EEAF4", fontWeight: 600 }}
+                                  >
+                                    {s.ref}
+                                  </a>
+                                ) : (
+                                  <strong>{s.ref}</strong>
+                                )}{" "}
+                                ({s.year}) — {s.title}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </details>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
-            {loading && <div className="st-caption">Retrieving evidence…</div>}
+              );
+            })}
+            {loading && <div className="st-caption">Retrieving evidence & synthesizing…</div>}
+            <div ref={chatEndRef} />
           </div>
 
           <form
@@ -204,13 +376,14 @@ export function AskTheRadarPage({
             }}
           >
             <input
+              ref={inputRef}
               className="st-input"
               placeholder="Ask about any biomarker area, e.g. 'How strong is the evidence for ctDNA?'"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
-            <button className="st-btn primary" type="submit" disabled={loading}>
-              Ask
+            <button className="st-btn primary" type="submit" disabled={loading || !input.trim()}>
+              {loading ? "Thinking…" : "Ask"}
             </button>
           </form>
         </div>

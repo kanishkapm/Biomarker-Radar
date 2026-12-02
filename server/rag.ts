@@ -1,5 +1,7 @@
-import { AREA_BIO } from "./config.ts";
+import { GoogleGenAI } from "@google/genai";
+import { AREA_BIO, AREAS, SHORT } from "./config.ts";
 import type { DocRecord } from "./bioinformatics.ts";
+import type { RadarDataset } from "./dataSeed.ts";
 import type { AreaScoreRow } from "./model.ts";
 
 const STOP = new Set(
@@ -74,17 +76,46 @@ export class BM25 {
   }
 }
 
-function structuredContext(areaIds: string[], scores: AreaScoreRow[]): string {
-  const scMap = new Map(scores.map((s) => [s.area_id, s]));
+const AREA_ALIASES: Array<[string, RegExp]> = [
+  ["ctdna_mrd", /\b(ctdna|mrd|circulating tumor dna|minimal residual|molecular residual)\b/i],
+  ["liquid_biopsy", /\b(liquid biopsy|cfdna|cell-free dna|mced|circulating tumor cell)\b/i],
+  ["neuro_blood", /\b(neuro|p-tau|ptau|tau|nfl|neurofilament|alzheimer|amyloid)\b/i],
+  ["immuno_response", /\b(immunotherapy|pd-l1|pdl1|tmb|tumor mutational burden|msi-h|dmmr|checkpoint)\b/i],
+  ["cgt_markers", /\b(car-t|car t|cell & gene|cgt|bcma|cd19|crs|gene therapy)\b/i],
+  ["microbiome", /\b(microbiome|gut|16s|metagenomic|akkermansia|dysbiosis)\b/i],
+  ["pgx", /\b(pharmacogenomic|pharmacogenetic|pgx|cyp2c19|dpyd|ugt1a1|toxicity)\b/i],
+  ["germline", /\b(germline|brca1|brca2|lynch|hereditary|palb2)\b/i],
+  ["ai_imaging", /\b(ai|digital pathology|radiomics|whole-slide|wsi|imaging|deep learning)\b/i],
+  ["multiomics", /\b(multi-omics|multiomics|proteomic|metabolomic|olink|somascan)\b/i],
+  ["cardio", /\b(cardio|cardiovascular|troponin|nt-probnp|lp\(a\)|lipoprotein|pcsk9)\b/i],
+  ["companion_dx", /\b(companion diagnostic|cdx|biomarker-selected|biomarker-driven)\b/i],
+  ["autoimmune", /\b(autoimmune|inflammatory|calprotectin|interferon|lupus|ibd|crohn)\b/i],
+  ["epigenetic", /\b(epigenetic|methylation|mgmt|dnmt3a|grimage)\b/i],
+  ["digital_bm", /\b(digital biomarker|wearable|actigraphy|gait|voice biomarker|ppg)\b/i],
+  ["wes_wgs", /\b(wes|wgs|whole exome|whole genome|exome sequencing)\b/i],
+  ["prs", /\b(prs|pgs|polygenic)\b/i],
+];
+
+function detectMentionedAreas(text: string): string[] {
+  const lower = text.toLowerCase();
+  const found: string[] = [];
+  for (const [aid, rx] of AREA_ALIASES) {
+    if (lower.includes(aid) || rx.test(text)) found.push(aid);
+  }
+  return found;
+}
+
+function structuredContext(areaIds: string[], dataset: RadarDataset): string {
+  const scMap = new Map(dataset.scores.map((s) => [s.area_id, s]));
   const lines: string[] = [];
   for (const a of areaIds) {
     const r = scMap.get(a);
     if (!r) continue;
     const meta = AREA_BIO[a];
     const genes = (meta?.genes ?? []).slice(0, 4).join(", ");
-    const cdx = meta?.cdx_tier ?? "n/a";
+    const cdx = dataset.cdx_readiness.find((c) => c.area_id === a)?.cdx_tier ?? meta?.cdx_tier ?? "n/a";
     lines.push(
-      `- ${r.name}: label=${r.label}, momentum=${Math.round(r.momentum)}/100, maturity=${Math.round(r.maturity)}/100, rank ${r.rank} of ${scores.length}, trials ${r.trials_last5} (last 5y), forecast ~${Math.round(r.forecast_2030)} trials/yr by 2030, CDx=${cdx}, anchor_genes=[${genes}]`,
+      `- ${r.name}: label=${r.label}, momentum=${Math.round(r.momentum)}/100, maturity=${Math.round(r.maturity)}/100, potential=${Math.round(r.potential)}/100, rank ${r.rank} of ${dataset.scores.length}, trials ${r.trials_last5} (last 5y), forecast ~${Math.round(r.forecast_2030)} trials/yr by 2030, CDx=${cdx}, anchor_genes=[${genes}]`,
     );
   }
   return lines.join("\n");
@@ -94,10 +125,10 @@ function sentences(text: string): string[] {
   return text
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
-    .filter((s) => s.length > 40);
+    .filter((s) => s.length > 35);
 }
 
-function extractive(question: string, hits: SearchHit[]): string {
+function extractiveLines(question: string, hits: SearchHit[]): string[] {
   const q = new Set(tokenize(question));
   const out: string[] = [];
   hits.forEach((h, idx) => {
@@ -108,23 +139,222 @@ function extractive(question: string, hits: SearchHit[]): string {
     });
     if (sents[0]) out.push(`- ${sents[0]} [${idx + 1}]`);
   });
-  return out.length ? out.join("\n") : "No relevant records found in the corpus.";
+  return out;
+}
+
+function composeInteractiveLocalAnswer(
+  question: string,
+  areas: string[],
+  hits: SearchHit[],
+  dataset: RadarDataset,
+): { text: string; followups: string[]; detectedArea?: string } {
+  const ql = question.toLowerCase();
+  const scores = dataset.scores;
+  const scMap = new Map(scores.map((s) => [s.area_id, s]));
+  const primaryArea = areas[0];
+  const primaryShort = primaryArea ? SHORT[primaryArea] ?? AREAS[primaryArea]?.name : undefined;
+
+  // 1. White space / research gaps
+  if (/\b(gap|gaps|white space|whitespace|under-?studied|opportunity|opportunities)\b/i.test(ql)) {
+    const cands = [...dataset.whitespace_scores]
+      .filter((w) => w.candidate && (!primaryArea || areas.includes(w.area_id)))
+      .sort((a, b) => b.gap - a.gap)
+      .slice(0, 5);
+    const list = cands.length
+      ? cands
+      : [...dataset.whitespace_scores].filter((w) => w.candidate).sort((a, b) => b.gap - a.gap).slice(0, 5);
+    const bullets = list.map(
+      (c) =>
+        `- **${AREAS[c.area_id]?.name ?? c.area_id}** in **${c.disease}**: ${c.pubs} papers vs. ${c.trials} trials (gap **+${c.gap.toFixed(2)}**)`,
+    );
+    const ev = extractiveLines(question, hits).slice(0, 3);
+    const text =
+      `**Top literature-over-trials white space (2021–2025)**\n` +
+      `These cells have strong publication volume (≥30 papers) relative to interventional trial activity:\n\n` +
+      `${bullets.join("\n")}` +
+      (ev.length ? `\n\n**Supporting evidence**\n${ev.join("\n")}` : "");
+    return {
+      text,
+      detectedArea: list[0]?.area_id ?? primaryArea,
+      followups: [
+        `What is the CDx readiness for ${SHORT[list[0]?.area_id] ?? "polygenic risk scores"}?`,
+        `Show target genes and drugs for ${SHORT[list[0]?.area_id] ?? "polygenic risk scores"}`,
+        "Which areas are emerging?",
+      ],
+    };
+  }
+
+  // 2. Closest to clinic / most mature
+  if (/\b(closest|clinic|mature|maturity|late[- ]stage|phase 3|ready|commercial)\b/i.test(ql)) {
+    const topMature = [...scores].sort((a, b) => b.maturity - a.maturity).slice(0, 5);
+    const bullets = topMature.map(
+      (r, i) =>
+        `- **${r.name}** (${r.label}): maturity **${Math.round(r.maturity)}/100**, ${Math.round(r.late_live)} live Phase 3 trials, ${(r.industry_share * 100).toFixed(0)}% industry share, CDx: ${AREA_BIO[r.area_id]?.cdx_tier ?? "n/a"}${hits[i] ? ` [${i + 1}]` : ""}`,
+    );
+    return {
+      text: `**Closest to the clinic (ranked by Maturity)**\n\n${bullets.join("\n")}\n\nMaturity blends Phase 3 share, 5-year trial volume, industry sponsorship, and strong-design publication evidence.`,
+      detectedArea: topMature[0]?.area_id,
+      followups: [
+        `Tell me about ${SHORT[topMature[0]?.area_id] ?? "Cardiovascular"}`,
+        "Which areas have the highest innovation potential?",
+        "Where are the biggest research gaps?",
+      ],
+    };
+  }
+
+  // 3. Genes / targets / drugs / CDx
+  if (/\b(gene|genes|target|targets|drug|drugs|pathway|cdx|fda|pma|regulatory|tractab)\b/i.test(ql)) {
+    const scopeIds = areas.length ? areas : ["ctdna_mrd", "immuno_response", "neuro_blood"];
+    const bt = dataset.bio_targets.filter((b) => scopeIds.includes(b.area_id)).slice(0, 6);
+    const cdxRows = dataset.cdx_readiness.filter((c) => scopeIds.includes(c.area_id));
+    const cdxLines = cdxRows.map(
+      (c) =>
+        `- **${AREAS[c.area_id]?.name ?? c.area_id}**: **${c.cdx_tier}**${c.fda_pma_hits !== null ? ` (${c.fda_pma_hits} openFDA PMA hits)` : ""} — ${c.cdx_note}`,
+    );
+    const geneLines = bt.map(
+      (t) =>
+        `- **${t.gene_symbol}** (${t.top_disease}, OT score ${t.ot_score.toFixed(2)}): ${t.max_drug_stage}; approved: ${t.approved_drugs}; pipeline: ${t.clinical_drugs}`,
+    );
+    return {
+      text:
+        `**FDA CDx & Regulatory Readiness**\n${cdxLines.join("\n")}\n\n**Anchored Open Targets Genes & Drugs**\n${geneLines.join("\n")}`,
+      detectedArea: scopeIds[0],
+      followups: [
+        `What is the 2030 forecast for ${SHORT[scopeIds[0]] ?? "this area"}?`,
+        `How strong is the clinical trial evidence for ${SHORT[scopeIds[0]] ?? "this area"}?`,
+        "Which therapeutic areas are leading?",
+      ],
+    };
+  }
+
+  // 4. Forecast / 2030 / backtest
+  if (/\b(forecast|2030|predict|projection|future|trend|backtest|grow)\b/i.test(ql)) {
+    const list = areas.length
+      ? areas.map((id) => scMap.get(id)).filter((x): x is AreaScoreRow => Boolean(x))
+      : [...scores].sort((a, b) => b.forecast_growth - a.forecast_growth).slice(0, 5);
+    const lines = list.map((r, i) => {
+      const f2030 = dataset.forecast.find((f) => f.area_id === r.area_id && f.year === 2030);
+      const ci = f2030 ? ` (80% interval: ${Math.round(f2030.lo80)}–${Math.round(f2030.hi80)}/yr)` : "";
+      return `- **${r.name}**: projected **~${Math.round(r.forecast_2030)} trials/yr by 2030**${ci}, momentum **${Math.round(r.momentum)}/100**${hits[i] ? ` [${i + 1}]` : ""}`;
+    });
+    return {
+      text:
+        `**5-Year Clinical Trial Forecast (2026–2030)**\n\n${lines.join("\n")}\n\n` +
+        `Model backtest sMAPE: **${dataset.meta.bt_model}** vs. naive **${dataset.meta.bt_naive}** (beats naive in ${(Number(dataset.meta.bt_win_rate) * 100).toFixed(0)}% of rolling forecasts).`,
+      detectedArea: list[0]?.area_id,
+      followups: [
+        `Show target genes and CDx status for ${SHORT[list[0]?.area_id] ?? "this area"}`,
+        "Which countries lead biomarker trials?",
+        "Where are the biggest research gaps?",
+      ],
+    };
+  }
+
+  // 5. Countries / geography
+  if (/\b(countr|geograph|global|china|us|united states|europe|region|site)\b/i.test(ql)) {
+    const scopeId = areas.length === 1 ? areas[0] : null;
+    const map = new Map<string, number>();
+    for (const c of dataset.countries) {
+      if (scopeId && c.area_id !== scopeId) continue;
+      map.set(c.country, (map.get(c.country) ?? 0) + c.trials);
+    }
+    const topC = Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+    const lines = topC.map(([country, trials], idx) => `${idx + 1}. **${country}** — ${trials.toLocaleString()} trial sites`);
+    return {
+      text: `**Global Clinical Trial Activity (${scopeId ? AREAS[scopeId]?.name : "All tracked areas"}, 2021–2025)**\n\n${lines.join("\n")}`,
+      detectedArea: scopeId ?? undefined,
+      followups: [
+        "Which areas are emerging?",
+        "Where are the biggest research gaps?",
+        "Compare ctDNA and liquid biopsy",
+      ],
+    };
+  }
+
+  // 6. Compare two or more areas
+  if (/\b(compare|versus|vs\.?|difference)\b/i.test(ql) && areas.length >= 2) {
+    const picked = areas.slice(0, 3).map((id) => scMap.get(id)).filter((x): x is AreaScoreRow => Boolean(x));
+    const lines = picked.map(
+      (r) =>
+        `- **${r.name}** (${r.label}, #${r.rank}): Momentum **${Math.round(r.momentum)}**, Maturity **${Math.round(r.maturity)}**, Potential **${Math.round(r.potential)}**, Trials (5y) **${r.trials_last5.toLocaleString()}**, Strong-design **${(r.evidence_signal * 100).toFixed(0)}%**, 2030 fc **~${Math.round(r.forecast_2030)}/yr**`,
+    );
+    return {
+      text: `**Side-by-side Comparison**\n\n${lines.join("\n")}\n\n**Key evidence**\n${extractiveLines(question, hits).slice(0, 3).join("\n")}`,
+      detectedArea: picked[0]?.area_id,
+      followups: [
+        `Show CDx & Open Targets genes for ${SHORT[picked[0]?.area_id] ?? "this area"}`,
+        `What is the white space for ${SHORT[picked[1]?.area_id] ?? "the second area"}?`,
+      ],
+    };
+  }
+
+  // 7. Default grounded synthesis (Emerging / Specific area / Evidence query)
+  const struct = structuredContext(areas, dataset);
+  const ev = extractiveLines(question, hits);
+  const intro = primaryShort
+    ? `Here is what the Biomarker Radar model and indexed corpus show for **${primaryShort}**:`
+    : `Here is what the Biomarker Radar model and indexed evidence show:`;
+
+  const text = `${intro}\n\n**Model numbers**\n${struct || "- Across all 17 tracked biomarker areas"}\n\n**Most relevant evidence**\n${
+    ev.length ? ev.join("\n") : "No matching abstract excerpts found."
+  }`;
+
+  const followups = primaryArea
+    ? [
+        `What is the 2030 forecast for ${primaryShort}?`,
+        `Show target genes & FDA CDx readiness for ${primaryShort}`,
+        `Where is the disease white space for ${primaryShort}?`,
+      ]
+    : [
+        "Which area is closest to the clinic?",
+        "Where are the biggest research gaps?",
+        "Which countries lead clinical trials?",
+      ];
+
+  return { text, followups, detectedArea: primaryArea };
 }
 
 const SYSTEM =
-  "You are the analyst behind Biomarker Radar. Answer ONLY from the numbered SOURCES and the MODEL NUMBERS provided. Cite sources as [n]. If the context does not contain the answer, say so. Be concise (under 180 words), mention uncertainty, and never give clinical advice.";
+  "You are the interactive analyst behind Biomarker Radar. Answer ONLY from the numbered SOURCES and the MODEL NUMBERS provided. Cite sources as [n]. If the context does not contain the answer, say so. Be concise (under 180 words), conversational, mention uncertainty, and never give clinical advice.";
 
 const GROK_BASE = process.env.RADAR_GROK_BASE || "https://api.x.ai/v1";
 const GROK_MODEL_CACHE = new Map<string, string>();
 
-function pickKey(passed?: string | null): { key: string | null; provider: "grok" | "claude" | null } {
-  const raw = passed || process.env.XAI_API_KEY || process.env.GROK_API_KEY || process.env.ANTHROPIC_API_KEY;
-  if (!raw || !raw.trim()) return { key: null, provider: null };
-  const key = raw.trim();
+let geminiClient: GoogleGenAI | null = null;
+function getGeminiClient(): GoogleGenAI | null {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) return null;
+  if (!geminiClient) {
+    geminiClient = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+  }
+  return geminiClient;
+}
+
+function pickKey(passed?: string | null): { key: string | null; provider: "gemini" | "grok" | "claude" | null } {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const envProv = process.env.RADAR_PROVIDER?.toLowerCase();
-  const provider: "grok" | "claude" =
-    envProv === "grok" || envProv === "claude" ? envProv : key.startsWith("xai-") ? "grok" : "claude";
-  return { key, provider };
+  if (geminiKey && (!envProv || envProv === "gemini") && !passed) {
+    return { key: geminiKey, provider: "gemini" };
+  }
+  const xaiKey = (passed?.startsWith("xai-") ? passed : process.env.XAI_API_KEY || process.env.GROK_API_KEY)?.trim();
+  if (xaiKey && xaiKey.startsWith("xai-") && (!envProv || envProv === "grok")) {
+    return { key: xaiKey, provider: "grok" };
+  }
+  const claudeKey = (passed?.startsWith("sk-ant-") ? passed : process.env.ANTHROPIC_API_KEY)?.trim();
+  if (claudeKey && claudeKey.startsWith("sk-ant-") && (!envProv || envProv === "claude")) {
+    return { key: claudeKey, provider: "claude" };
+  }
+  if (geminiKey) return { key: geminiKey, provider: "gemini" };
+  return { key: null, provider: null };
 }
 
 async function getGrokModel(key: string): Promise<string> {
@@ -152,11 +382,31 @@ async function getGrokModel(key: string): Promise<string> {
 }
 
 async function generateLlm(
-  provider: "grok" | "claude",
+  provider: "gemini" | "grok" | "claude",
   key: string,
   turns: Array<{ role: string; content: string }>,
   userMsg: string,
 ): Promise<{ text: string; mode: string }> {
+  if (provider === "gemini") {
+    const ai = getGeminiClient();
+    if (!ai) throw new Error("GEMINI_API_KEY is not configured");
+    const contents = [
+      ...turns.map((t) => ({
+        role: t.role === "assistant" ? "model" : "user",
+        parts: [{ text: t.content }],
+      })),
+      { role: "user", parts: [{ text: userMsg }] },
+    ];
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents,
+      config: {
+        systemInstruction: SYSTEM,
+      },
+    });
+    return { text: response.text ?? "", mode: "gemini-4-hydrogen" };
+  }
+
   if (provider === "grok") {
     const model = await getGrokModel(key);
     const r = await fetch(`${GROK_BASE}/chat/completions`, {
@@ -200,7 +450,7 @@ async function generateLlm(
   return { text: j.content?.[0]?.text ?? "", mode: "claude" };
 }
 
-const AGGREGATE_RE = /\b(which|top|rank\w*|fastest|leading|lead|best|most|emerging|growing|established|niche|momentum|overall|compare|biggest|next)\b/i;
+const AGGREGATE_RE = /\b(which|top|rank\w*|fastest|leading|lead|best|most|emerging|growing|established|niche|momentum|overall|compare|biggest|next|closest|mature|gap|gaps|white space|forecast|countr)\b/i;
 
 function aggregateAreas(question: string, scores: AreaScoreRow[], n = 5): string[] {
   let sc = [...scores].sort((a, b) => a.rank - b.rank);
@@ -211,12 +461,17 @@ function aggregateAreas(question: string, scores: AreaScoreRow[], n = 5): string
       break;
     }
   }
+  if (/\b(closest|clinic|mature|maturity)\b/i.test(ql)) {
+    sc = [...scores].sort((a, b) => b.maturity - a.maturity);
+  } else if (/\b(potential|innovation)\b/i.test(ql)) {
+    sc = [...scores].sort((a, b) => b.potential - a.potential);
+  }
   return sc.slice(0, n).map((r) => r.area_id);
 }
 
 export async function answerQuestion(
   bm25: BM25,
-  scores: AreaScoreRow[],
+  dataset: RadarDataset,
   question: string,
   opts: {
     areaId?: string | null;
@@ -225,54 +480,121 @@ export async function answerQuestion(
     history?: Array<{ role: string; content: string }>;
   } = {},
 ) {
-  const k = opts.k ?? 6;
+  const trimmed = question.trim();
   const history = opts.history ?? [];
-  let searchQ = question;
+
+  // Greeting / help intent
+  if (/^(hi|hello|hey|hii+|greetings|help|what can you do\??|how does this work\??)[!.?\s]*$/i.test(trimmed)) {
+    const topEm = [...dataset.scores].filter((s) => s.label === "Emerging").sort((a, b) => a.rank - b.rank)[0];
+    return {
+      answer:
+        `Hi! I'm the **Biomarker Radar** analyst. I can query live momentum/maturity scores across 17 biomarker areas, 2030 trial forecasts, Open Targets genes & drugs, FDA CDx readiness, white-space gaps, and indexed PubMed/ClinicalTrials.gov records.\n\n` +
+        `Right now **${topEm?.name ?? "Polygenic risk scores"}** leads emerging momentum (${Math.round(topEm?.momentum ?? 87)}/100). Pick a question below or ask anything!`,
+      mode: "interactive analyst",
+      sources: [],
+      followups: [
+        "Which areas are emerging?",
+        "Which area is closest to the clinic?",
+        "Where are the biggest research gaps?",
+        "Compare ctDNA and liquid biopsy",
+      ],
+    };
+  }
+
+  const k = opts.k ?? 6;
+  let searchQ = trimmed;
   const prevUser = history.filter((m) => m.role === "user").map((m) => m.content);
-  if (prevUser.length && tokenize(question).length < 5) {
-    searchQ = `${prevUser[prevUser.length - 1]} ${question}`;
+  const prevAssistant = history.filter((m) => m.role === "assistant").map((m) => m.content);
+  const mentionedNow = detectMentionedAreas(trimmed);
+  const mentionedPrev = prevUser.length ? detectMentionedAreas(`${prevUser[prevUser.length - 1]} ${prevAssistant[prevAssistant.length - 1] ?? ""}`) : [];
+
+  if (prevUser.length && tokenize(trimmed).length < 6) {
+    searchQ = `${prevUser[prevUser.length - 1]} ${trimmed}`;
   }
 
   let hits: SearchHit[];
   let areas: string[];
-  if (!opts.areaId && AGGREGATE_RE.test(searchQ)) {
-    areas = aggregateAreas(searchQ, scores);
+
+  if (opts.areaId) {
+    areas = [opts.areaId];
+    hits = bm25.search(searchQ, k, opts.areaId);
+    if (!hits.length) {
+      hits = bm25.docs
+        .filter((d) => d.area_id === opts.areaId)
+        .sort((x, y) => y.year - x.year)
+        .slice(0, Math.min(k, 4))
+        .map((d) => ({ ...d, score: 1 }));
+    }
+  } else if (mentionedNow.length > 0) {
+    areas = mentionedNow;
+    const per = Math.max(2, Math.floor(k / areas.length));
+    hits = areas
+      .flatMap((a) => {
+        const found = bm25.search(searchQ, per, a);
+        if (found.length) return found;
+        return bm25.docs
+          .filter((d) => d.area_id === a)
+          .sort((x, y) => y.year - x.year)
+          .slice(0, per)
+          .map((d) => ({ ...d, score: 1 }));
+      })
+      .slice(0, k);
+  } else if (mentionedPrev.length > 0 && tokenize(trimmed).length < 6) {
+    areas = [mentionedPrev[0]];
+    hits = bm25.search(searchQ, k, areas[0]);
+    if (!hits.length) {
+      hits = bm25.docs
+        .filter((d) => d.area_id === areas[0])
+        .sort((x, y) => y.year - x.year)
+        .slice(0, Math.min(k, 4))
+        .map((d) => ({ ...d, score: 1 }));
+    }
+  } else if (AGGREGATE_RE.test(searchQ)) {
+    areas = aggregateAreas(searchQ, dataset.scores);
     const per = Math.max(1, Math.floor(k / Math.max(areas.length, 1)));
-    hits = areas.flatMap((a) => bm25.search(searchQ, per, a)).slice(0, k);
+    hits = areas
+      .flatMap((a) => {
+        const found = bm25.search(searchQ, per, a);
+        if (found.length) return found;
+        return bm25.docs
+          .filter((d) => d.area_id === a)
+          .sort((x, y) => y.year - x.year)
+          .slice(0, per)
+          .map((d) => ({ ...d, score: 1 }));
+      })
+      .slice(0, k);
     if (!hits.length) hits = bm25.search(searchQ, k);
   } else {
-    hits = bm25.search(searchQ, k, opts.areaId);
-    areas = opts.areaId ? [opts.areaId] : Array.from(new Set(hits.map((h) => h.area_id))).slice(0, 3);
+    hits = bm25.search(searchQ, k);
+    areas = Array.from(new Set(hits.map((h) => h.area_id))).slice(0, 3);
   }
 
-  const struct = structuredContext(areas, scores);
-  let mode = "extractive";
+  const localResult = composeInteractiveLocalAnswer(trimmed, areas, hits, dataset);
+  const struct = structuredContext(areas, dataset);
+  let mode = "grounded analyst";
   let text: string | null = null;
 
   const { key, provider } = pickKey(opts.apiKey);
-  if (key && provider && hits.length) {
+  if (key && provider && (hits.length || struct)) {
     const ctx = hits.map((h, i) => `[${i + 1}] (${h.ref}, ${h.year}) ${h.text.slice(0, 900)}`).join("\n\n");
     const turns = history.slice(-4).map((m) => ({ role: m.role, content: m.content.slice(0, 700) }));
     while (turns.length && turns[0].role !== "user") turns.shift();
-    const userMsg = `MODEL NUMBERS:\n${struct}\n\nSOURCES:\n${ctx}\n\nQUESTION: ${question}`;
+    const userMsg = `MODEL NUMBERS:\n${struct}\n\nSOURCES:\n${ctx || "No text abstracts matched."}\n\nQUESTION: ${trimmed}`;
     try {
       const gen = await generateLlm(provider, key, turns, userMsg);
       text = gen.text;
       mode = gen.mode;
     } catch (e: any) {
       text = null;
-      mode = `extractive (LLM unavailable: ${e?.message || "request failed"})`;
+      mode = `grounded analyst (LLM unavailable: ${e?.message || "request failed"})`;
     }
   }
 
-  if (text === null) {
-    const ext = extractive(question, hits);
-    text = struct ? `**Model numbers**\n${struct}\n\n**Most relevant evidence**\n${ext}` : ext;
-  }
-
   return {
-    answer: text,
+    answer: text ?? localResult.text,
     mode,
+    detectedArea: localResult.detectedArea,
+    followups: localResult.followups,
     sources: hits.map((h, i) => ({
       n: i + 1,
       ref: h.ref,

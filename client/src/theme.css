@@ -609,6 +609,87 @@ table.st-table tr:hover td {
   margin-top: 1rem;
 }
 
+.chat-welcome {
+  background: rgba(31, 181, 201, 0.05);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 1.15rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.starter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+}
+
+@media (max-width: 720px) {
+  .starter-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.starter-card {
+  text-align: left;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.7rem 0.9rem;
+  cursor: pointer;
+  color: #DCE8F2;
+  font-size: 0.88rem;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.starter-card:hover {
+  border-color: var(--teal);
+  background: rgba(31, 181, 201, 0.1);
+  color: #fff;
+}
+
+.cite-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  margin: 0 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(31, 181, 201, 0.4);
+  background: rgba(31, 181, 201, 0.14);
+  color: #9EEAF4;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  vertical-align: baseline;
+}
+
+.cite-btn:hover {
+  background: rgba(31, 181, 201, 0.28);
+  color: #fff;
+}
+
+.source-item {
+  font-size: 0.84rem;
+  color: #C9D6E2;
+  padding: 0.35rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.source-item.highlighted {
+  background: rgba(31, 181, 201, 0.14);
+  border-color: rgba(31, 181, 201, 0.45);
+  color: #fff;
+}
+
+.followup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
 .code-block {
   background: #070E19;
   border: 1px solid var(--line);

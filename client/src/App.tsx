@@ -37,7 +37,6 @@ export function App() {
   const [mw, setMw] = useState<Record<string, number>>({});
   const [xw, setXw] = useState<Record<string, number>>({});
   const [pw, setPw] = useState<Record<string, number>>({});
-  const [apiKey, setApiKey] = useState("");
   const [watched, setWatched] = useState<string[]>(["neuro_blood", "prs"]);
   const [lastArea, setLastArea] = useState("ctdna_mrd");
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
@@ -239,17 +238,6 @@ export function App() {
           </div>
         </details>
 
-        <div className="st-field">
-          <label>LLM API key (optional): Grok (xai-…) or Claude (sk-ant-…)</label>
-          <input
-            type="password"
-            className="st-input"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder="Session only"
-          />
-        </div>
-
         <div className="sidebar-divider" />
 
         <div className="st-caption">
@@ -388,7 +376,13 @@ export function App() {
             <WhiteSpacePage data={filteredData} config={config} names={names} cdxMap={cdxMap} />
           )}
           {page === "Ask the Radar" && (
-            <AskTheRadarPage config={config} names={names} lastArea={lastArea} apiKey={apiKey} />
+            <AskTheRadarPage
+              config={config}
+              names={names}
+              lastArea={lastArea}
+              onSelectArea={setLastArea}
+              onNavigate={setPage}
+            />
           )}
 
           <div className="foot">

@@ -1,135 +1,94 @@
 # Biomarker Radar
 
-Where is clinical biomarker innovation moving? Biomarker Radar scores 17 biomarker areas (ctDNA, liquid biopsy,
-neurodegeneration blood markers, whole exome/genome sequencing, polygenic risk scores, microbiome, AI pathology ...)
-on **momentum** (is activity accelerating?) and **maturity** (how close to the clinic?), forecasts trial activity,
-maps global activity, finds **white space** (papers far ahead of trials), and answers questions with **cited evidence (RAG)**.
-The same model is exposed to AI clients through an **MCP server**.
+Biomarker Radar tracks clinical biomarker innovation across **17 biomarker areas** (ctDNA/MRD, liquid biopsy, neurodegeneration blood markers, WES/WGS, polygenic risk scores, microbiome, AI pathology, pharmacogenomics, companion diagnostics, and more). It scores **momentum**, **clinical maturity**, and **innovation potential**, forecasts 5-year clinical trial volume with rolling backtests, maps global trial activity, uncovers **research white space**, enriches targets via **Open Targets**, **Europe PMC**, **openFDA PMA**, and **ClinicalTrials.gov**, and provides an interactive **Ask the Radar** Q&A + **Strategy Copilot**.
 
-Built for the ZenixBio / Agilisium hackathon, Problem Statement 1 (*Emerging Clinical Biomarker Intelligence for Precision Medicine*).
+## Dashboard Views
 
-## How it answers the problem statement
-
-| The statement asks for | Where |
+| View | Purpose |
 |---|---|
-| Identify 10-15 emerging biomarker areas | 15 core areas (17 with the optional overlapping pair), scored and labelled: *Overview*, *Rankings* |
-| Evaluate them and their potential | Momentum, maturity (incl. text-derived evidence signal), **innovation potential**, hype-vs-evidence check |
-| Map development pipelines | Phase mix, live Phase 3 trials, status breakdown, progression proxy: *Pipeline* |
-| Global clinical trial activity | Trials by country, then vs now, fastest-growing countries: *Global activity* |
-| Which therapeutic areas will lead | 10 therapeutic areas ranked on exposure, growth and breadth: *Therapeutic areas*, *Key insights* |
-| Themes: AI/ML, multi-omics, immunotherapy, CGT | Each theme mapped to areas and scored: *Overview* |
+| **Overview** | Momentum vs. Maturity quadrant, 17-area rankings summary, thematic scores (AI/ML, multi-omics, immunotherapy, CGT) |
+| **Key insights** | Automated narrative findings across geography, hype vs. evidence, pipeline depth, and emerging themes |
+| **Rankings** | Interactive rankings table with live sidebar weight sliders and 1,000-trial weight-sensitivity stability |
+| **Pipeline** | Trial phase mix, recruiting Phase 3 trials, status breakdown, progression proxy, and disease de-risking lift |
+| **Targets & Bio** | Open Targets v4 gene tractability & approved/pipeline drugs, Europe PMC preprints, FDA CDx readiness, and trial role tagging |
+| **Therapeutic areas** | 10 therapeutic areas ranked by trial exposure, 5-year growth, and breadth |
+| **Area explorer** | Deep dive per biomarker area: 2010–2025 history, 2026–2030 damped-trend forecast, backtest, and evidence corpus |
+| **Compare areas** | Side-by-side radar and metric comparison across selected biomarker areas |
+| **Global activity** | Country-level clinical trial footprint, historical shift, and fastest-growing geographies |
+| **White space** | Area × disease log-ratio gap analysis highlighting strong literature volume ahead of interventional trials |
+| **Ask the Radar** | Multi-turn grounded Q&A with clickable `[n]` citations, follow-up chips, and Biomarker & Trial Strategy Copilot |
 
 ## Architecture
 
+Full-stack TypeScript web application running Express + Vite (React 19 + Plotly.js) on port `3000`:
+
 ```
- ClinicalTrials.gov API v2 ─┐   collect.py        yearly counts, white-space grid, country counts
-                            ├──►─────────────┐
- NCBI PubMed E-utilities  ──┘   build_corpus.py   ~1,500 abstracts / trial records (RAG corpus)
-                                               ▼
-                                      DuckDB  (data/radar.duckdb, ~13 MB)
-                                               ▼
-                     model.py   forecast · backtest · momentum/maturity · labels · sensitivity · white space
-                                               ▼
-                         tools.py   (one read-only tool layer: rank, forecast, white_space, countries, search, ask)
-                                │  uses rag.py (BM25 retrieval + optional Claude generation)
-                      ┌─────────┴──────────┐
-                  app.py (Streamlit)    mcp_server.py (MCP, stdio)
+server.ts                     Express entry point, API routes, Vite dev middleware / static dist serving
+├── server/
+│   ├── config.ts             17 biomarker areas, 8 diseases, 16 countries, 32 Ensembl genes, theme/role rules
+│   ├── dataSeed.ts           Deterministic in-memory seed dataset across 2010–2025 + recent RAG documents
+│   ├── model.ts              Damped exponential smoothing, rolling backtest, momentum/maturity/potential & white space
+│   ├── bioinformatics.ts     Live fetchers for Open Targets v4, Europe PMC, openFDA PMA, ClinicalTrials.gov v2
+│   ├── rag.ts                BM25 retrieval, conversational intent routing, Gemini & grounded local analyst
+│   └── tools.ts              Shared in-memory store, live sync orchestration, strategy brief builder
+└── client/
+    ├── index.html            HTML entry point
+    └── src/
+        ├── App.tsx           Shell, collapsible live-weight sidebar, watchlist alerts, view routing
+        ├── theme.css         Bioluminescent dark theme
+        ├── scoring.ts        Client-side live rescoring when sidebar weight sliders move
+        ├── components/       Plotly wrapper and domain chart components
+        └── pages/            11 dashboard pages + interactive Ask the Radar & Strategy Copilot
 ```
 
-| File | Role |
+## API Endpoints
+
+| Method & Path | Description |
 |---|---|
-| `src/config.py` | The 17 areas, 8 diseases, 16 countries and their search queries. Edit here to change scope. |
-| `src/collect.py` | Throttled, resumable API ingestion of counts (no records). |
-| `src/build_corpus.py` | Recent PubMed abstracts and trial records per area, for RAG and the evidence signal. |
-| `src/bioinformatics.py` | Open Targets v4 GraphQL, Europe PMC preprints, CT.gov de-risking, openFDA CDx & trial role tagging. |
-| `src/enrich.py` | Populates the bioinformatics, preprint, terminated-trial, de-risking & CDx tables in DuckDB. |
-| `src/model.py` | Forecast, backtest, scores, labels, weight-sensitivity test, white-space scoring. |
-| `src/rag.py` | BM25 retrieval, routing for ranking-style questions, grounded answer (Claude/Grok or extractive). |
-| `src/tools.py` | Shared tool layer used by both the app and the MCP server (incl. `bio_targets`, `cdx_readiness`, `strategy_brief`). |
-| `src/refresh.py` | Auto-update job: re-pull, rebuild, enrich, atomic swap into the live database. |
-| `src/mcp_server.py` | MCP server exposing the tools to Claude Desktop / Claude Code. |
-| `app.py` | Overview, Insights, Rankings, Pipeline (+ De-risking), Targets & Bio, Therapy areas, Explorer, Compare, Global, Gaps, Chat & Strategy Copilot. |
+| `GET /api/health` | Health status and configured LLM provider availability |
+| `GET /api/data` | Full dataset, computed scores, forecasts, bioinformatics tables, and config |
+| `GET /api/tools/areas` | Compact summary of tracked biomarker areas and scores |
+| `POST /api/ask` | Grounded multi-turn Q&A (`{ question, areaId?, history? }`) returning answer, mode, `detectedArea`, `followups`, and numbered `sources` |
+| `GET /api/strategy-brief` | Generates translational strategy & eligibility brief (`areaId`, `disease`, `phase`, `modality`) |
+| `POST /api/sync-bio` | Fetches live Open Targets v4, Europe PMC preprints, openFDA CDx, and CT.gov de-risking data |
+| `POST /api/refresh` | Pulls updated year-to-date ClinicalTrials.gov v2 counts |
 
-## How the model works
+## Methodology
 
-1. **Forecast.** Damped-trend exponential smoothing on log(1 + trials/year), 5 years ahead, 80% interval. Damping is fixed at 0.8:
-   the auto-estimated value let growth run on almost undamped (5x in 5 years) and had a worse backtest error. 0.8 was the best of a
-   small grid {0.7, 0.8, 0.9, 0.95, auto}, so the reported backtest is slightly optimistic (tuned on the same history).
-2. **Backtest.** Rolling origin (2016-2021), 3-year horizon, vs a naive "same as last year" forecast; shown in the app.
-3. **Momentum (0-100)** = percentile-rank blend: trial growth 30%, forecast growth 25%, publication growth 25%, persistence 20%.
-4. **Maturity (0-100)** = Phase 3 share 30%, trial volume 30%, industry share 15%, evidence signal 25%
-   (share of recent papers that are RCTs, meta-analyses, validation/multicenter studies or guidelines, from the RAG corpus).
-5. **Label.** High momentum + low maturity = *Emerging*; high + high = *Growing*; low + high = *Established*; else *Niche / slow*.
-6. **Sensitivity.** 1,000 re-scorings with perturbed weights; "top-5 stability" shows how much a rank depends on the weights.
-   Weights are also adjustable live in the app sidebar.
-7. **White space.** Area x disease gap = log(papers+1) - log(trials+1) relative to the median cell with >=30 papers; top quartile flagged.
-8. **Innovation potential (0-100)** = momentum 30%, live Phase 3 trials 20%, industry share 20%, geographic breadth 15%, progression 15%.
-9. **Therapeutic-area leadership (0-100)** = momentum-weighted trial exposure 40%, growth vs the previous 5 years 40%, breadth 20%.
-   Trials matching two biomarker areas are counted in both.
-10. **Key insights** page: auto-generated findings (geography, hype vs evidence, pipeline depth, themes), each with its numbers.
+1. **Forecast & Backtest:** Damped-trend exponential smoothing (`phi = 0.8`) on `log(1 + trials/year)` 5 years ahead (`2026–2030`) with 80% prediction intervals, evaluated via rolling-origin 3-year backtests (`2016–2021`) against a naive baseline.
+2. **Momentum (`0–100`):** Percentile-rank blend of 5-year trial growth (30%), forecast growth (25%), publication growth (25%), and persistence (20%).
+3. **Maturity (`0–100`):** Phase 3 share (30%), 5-year trial volume (30%), industry sponsorship share (15%), and strong-design evidence signal (25% — RCTs, meta-analyses, multicenter/validation studies, guidelines).
+4. **Classification:** High momentum + low maturity = *Emerging*; high + high = *Growing*; low + high = *Established*; otherwise *Niche / slow*.
+5. **Innovation Potential (`0–100`):** Momentum (30%), live Phase 3 trials (20%), industry share (20%), geographic breadth (15%), and progression ratio (15%).
+6. **White Space:** `log(papers + 1) - log(trials + 1)` centered against the median cell with `>= 30` papers; top quartile flagged as candidate opportunities.
 
-## Automatic updates
+## Interactive Q&A & Optional LLM Providers
 
-While the app is running, a background scheduler refreshes the data every 24 h (`RADAR_REFRESH_HOURS`, 0 disables).
-A refresh (about 90 s) re-pulls the latest full year and year-to-date counts, re-fetches the newest PubMed abstracts and
-trial records, logs which records are new, re-forecasts and re-scores, then swaps the new database in atomically
-(`os.replace`), so the app never reads a half-written file and reloads itself. If any step fails, the live data is untouched
-(see `outputs/refresh.log`). The sidebar shows the last update and has a "Refresh data now" button. Manual run:
-`.venv/bin/python src/refresh.py`. Without the app running, use cron, e.g. `0 3 * * * /ABS/.venv/bin/python /ABS/src/refresh.py`.
+**Ask the Radar** works out of the box with zero external API keys using BM25 evidence retrieval and the built-in interactive grounded analyst (intent detection for emerging rankings, clinic readiness, Open Targets genes/CDx, 2030 forecasts, white-space gaps, country activity, and side-by-side comparisons).
 
-## Run it
+When `GEMINI_API_KEY` is configured on the server (using `@google/genai` with `gemini-4-hydrogen`), answers are synthesized conversationally over the retrieved abstracts and model scores. Optional server-side `XAI_API_KEY` (`xai-...`) or `ANTHROPIC_API_KEY` (`sk-ant-...`) overrides are also supported. Never expose API keys in client code.
+
+## Local Development
+
+Requires **Node.js 22+**.
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python src/collect.py          # ~20 min, needs internet, resumable
-.venv/bin/python src/build_corpus.py     # ~2 min
-.venv/bin/python src/model.py            # seconds
-.venv/bin/python src/enrich.py           # ~30 s (Open Targets, preprints, CT.gov de-risking, openFDA CDx)
-.venv/bin/streamlit run app.py
+npm install
+cp .env.example .env   # optional: add GEMINI_API_KEY
+npm run dev            # starts Express + Vite dev server on http://0.0.0.0:3000
 ```
 
-**Written answers from an LLM (optional).** "Ask the Radar" works without a key (extractive answers from cited sources).
-For written answers, supply a **Grok (xAI, key starts `xai-`)** or **Claude (Anthropic, `sk-ant-`)** key; the provider is detected
-from the prefix. Preferred: set it on the server so it never passes through the browser, e.g.
-`XAI_API_KEY=xai-... ./run_lan.sh` (or `ANTHROPIC_API_KEY`). Or paste it in the app sidebar (kept in that session only,
-but sent over plain HTTP on a LAN). A key set on the server is used by every visitor. Overrides: `RADAR_GROK_MODEL`
-(default: first chat-capable `grok` model the account lists), `RADAR_MODEL` (Claude), `RADAR_PROVIDER`.
-The question and the retrieved public abstracts are sent to the chosen provider. The Grok path was tested against a mock
-of the API, not against xAI itself.
+Other scripts:
 
-## Deploy on Streamlit Community Cloud
-
-1. Push this folder to a GitHub repository (the database `data/radar.duckdb` is included; `.venv` and logs are not).
-2. Go to https://share.streamlit.io, sign in with GitHub, click **Create app**, pick the repo, branch `main`,
-   main file `app.py`. In **Advanced settings** choose Python 3.10 or newer.
-3. Optional, for written chatbot answers: in **App settings -> Secrets** add `XAI_API_KEY = "xai-..."`
-   (or `ANTHROPIC_API_KEY`). Streamlit Cloud exposes top-level secrets as environment variables, which the app reads.
-
-Notes: Community Cloud apps sleep when unused and restart from the committed database, so refreshed data only lasts
-while the app is awake; push an updated `data/radar.duckdb` to make a refresh permanent. Anyone with the link can use
-the app, and a key set in Secrets is used for every visitor.
-
-## MCP: query the model from Claude
-
-Claude Code: `claude mcp add biomarker-radar -- /ABS/PATH/biomarker_radar/.venv/bin/python /ABS/PATH/biomarker_radar/src/mcp_server.py`
-
-Claude Desktop (`claude_desktop_config.json`):
-```json
-{"mcpServers": {"biomarker-radar": {
-  "command": "/ABS/PATH/biomarker_radar/.venv/bin/python",
-  "args": ["/ABS/PATH/biomarker_radar/src/mcp_server.py"]}}}
+```bash
+npm run lint           # TypeScript type-check (tsc --noEmit)
+npm run build          # Build client bundle into dist/
+NODE_ENV=production npm start
 ```
-Tools: `list_areas`, `rank_areas`, `area_profile`, `forecast`, `white_space`, `country_activity`, `search_evidence`, `ask`.
-(Pinned to `mcp<2`: the 2.x SDK renamed `FastMCP`.)
 
-## Known limitations (state these in the demo)
+## Known Limitations
 
-- Counts, not study quality, drive the scores. Areas are keyword queries and overlap (e.g. ctDNA and liquid biopsy).
-- ClinicalTrials.gov `query.term` searches all text; disease matching uses the Condition field with concept expansion
-  (the default expansion matched unrelated trials, found and fixed during development).
-- Growth percentages on small bases (e.g. polygenic risk scores) can inflate momentum. Check volume next to rank.
-- The evidence signal uses PubMed publication types, which are assigned after indexing, so the newest papers look weaker
-  than they are. It is also sampled from only the 60 most recent abstracts per area.
-- Registry start dates can be planned rather than actual; the current partial year is excluded.
-- Forecasts from ~15 annual points are rough trends; weights are expert-chosen.
-- Research-support tool, not clinical advice.
+- Counts, rather than individual study quality grading, drive macro scores; keyword queries between related areas (such as ctDNA and liquid biopsy) can overlap.
+- Small baseline trial counts can amplify percentage growth rates; always inspect 5-year volume alongside momentum rank.
+- Registry start dates reflect sponsor plans and can shift retroactively.
+- Research-support tool only — not intended as clinical or regulatory advice.

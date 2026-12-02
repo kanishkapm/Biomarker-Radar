@@ -243,6 +243,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   mode?: string;
+  detectedArea?: string;
+  followups?: string[];
   sources?: ChatSource[];
 }
 
