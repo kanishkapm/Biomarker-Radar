@@ -1,6 +1,6 @@
 # Biomarker Radar
 
-**Live Web App:** [Launch Biomarker Radar](https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app)
+**Live Web App:** [Launch Biomarker Radar](https://ais-dev-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app) *(Development App URL — or publish via Share/Deploy in Google AI Studio to activate the Shared App URL)*
 
 Biomarker Radar tracks clinical biomarker innovation across **17 biomarker areas** (ctDNA/MRD, liquid biopsy, neurodegeneration blood markers, WES/WGS, polygenic risk scores, microbiome, AI pathology, pharmacogenomics, companion diagnostics, and more). It scores **momentum**, **clinical maturity**, and **innovation potential**, forecasts 5-year clinical trial volume with rolling backtests, maps global trial activity, uncovers **research white space**, enriches targets via **Open Targets**, **Europe PMC**, **openFDA PMA**, and **ClinicalTrials.gov**, and provides an interactive **Ask the Radar** Q&A + **Strategy Copilot**.
 
@@ -18,7 +18,7 @@ Biomarker Radar tracks clinical biomarker innovation across **17 biomarker areas
 | **Compare areas** | Side-by-side radar and metric comparison across selected biomarker areas |
 | **Global activity** | Country-level clinical trial footprint, historical shift, and fastest-growing geographies |
 | **White space** | Area × disease log-ratio gap analysis highlighting strong literature volume ahead of interventional trials |
-| **Ask the Radar** | Multi-turn grounded Q&A with clickable `[n]` citations, follow-up chips, and Biomarker & Trial Strategy Copilot |
+| **Ask the Radar** | Multi-turn grounded Q&A with clickable `[n]` citations, follow-up chips, Strategy Copilot, and **CellGemma Lab (Gemma 4 E4B)** |
 
 ## Architecture
 
@@ -111,8 +111,8 @@ Because CellGemma requires a GPU runtime for single-cell weights, it is best dep
 
 ## Hosting & Adding the Link on GitHub
 
-- **GitHub Repository Website Link:** On GitHub (`kanishkapm/Biomarker-Radar`), click the gear icon next to **About** (top-right of the repo) and paste `https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app` in the **Website** field so anyone visiting the repository can launch the live web app in one click.
-- **Why Full-Stack Hosting Instead of Static GitHub Pages:** GitHub Pages only serves static files (`dist/`) and cannot execute the Node.js/Express backend (`server.ts`) required for `/api/ask`, `/api/sync-bio`, `/api/refresh`, or server-side `GEMINI_API_KEY`. Host the Express + Vite app on **Google Cloud Run**, **Render**, **Railway**, or keep the live **Shared App URL** linked above.
+- **GitHub Repository Website Link:** On GitHub (`kanishkapm/Biomarker-Radar`), click the gear icon next to **About** (top-right of the repo) and paste `https://ais-dev-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app` (or your published Shared App URL `https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app` after clicking **Share / Deploy** in Google AI Studio) in the **Website** field so anyone visiting the repository can launch the live web app in one click.
+- **Why Full-Stack Hosting Instead of Static GitHub Pages:** GitHub Pages only serves static files (`dist/`) and cannot execute the Node.js/Express backend (`server.ts`) required for `/api/ask`, `/api/cellgemma-simulate`, `/api/sync-bio`, `/api/refresh`, or server-side `GEMINI_API_KEY`. Host the Express + Vite app on **Google Cloud Run**, **Render**, **Railway**, or Google AI Studio.
 
 ## Known Limitations
 
