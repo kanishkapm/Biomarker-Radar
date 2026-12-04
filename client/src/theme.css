@@ -206,6 +206,7 @@ h4 { font-size: 1.05rem; margin-bottom: 0.5rem; }
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
+  white-space: nowrap;
 }
 
 .st-btn:hover {
@@ -854,3 +855,273 @@ code.inline {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
 }
+
+/* ---------- guided workflow bar & roadmap drawer ---------- */
+.workflow-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  background: rgba(11, 21, 36, 0.82);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0.6rem 0.95rem;
+  margin: -0.6rem 0 1.25rem;
+}
+
+.workflow-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.workflow-step-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 8px;
+  background: rgba(31, 181, 201, 0.16);
+  border: 1px solid rgba(31, 181, 201, 0.38);
+  color: #9EEAF4;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.workflow-summary {
+  font-size: 0.85rem;
+  color: #C9D6E2;
+  line-height: 1.4;
+}
+
+.workflow-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.workflow-drawer {
+  background: rgba(7, 14, 25, 0.92);
+  border: 1px solid rgba(31, 181, 201, 0.3);
+  border-radius: 16px;
+  padding: 1rem 1.15rem;
+  margin: -0.6rem 0 1.35rem;
+}
+
+.workflow-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.workflow-phase-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+@media (max-width: 1080px) {
+  .workflow-phase-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .workflow-phase-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.workflow-phase-col {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.workflow-phase-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #9EEAF4;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.workflow-phase-sub {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}
+
+.workflow-step-btn {
+  text-align: left;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(120, 200, 220, 0.14);
+  border-radius: 10px;
+  padding: 0.5rem 0.65rem;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.workflow-step-btn:hover {
+  border-color: var(--teal);
+  background: rgba(31, 181, 201, 0.1);
+}
+
+.workflow-step-btn.current {
+  border-color: var(--teal);
+  background: rgba(31, 181, 201, 0.18);
+}
+
+.workflow-step-btn .ws-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #fff;
+  margin-bottom: 0.15rem;
+}
+
+.workflow-step-btn .ws-desc {
+  font-size: 0.74rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+/* ---------- Excelra Context-of-Use & Qualification Badges ---------- */
+.stage-badge,
+.cou-badge {
+  display: inline-block;
+  padding: 0.18rem 0.55rem;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cou-badge {
+  background: rgba(31, 181, 201, 0.12);
+  border: 1px solid rgba(31, 181, 201, 0.3);
+  color: #9EEAF4;
+}
+
+.stage-badge.qualified {
+  background: rgba(33, 195, 114, 0.16);
+  border: 1px solid rgba(33, 195, 114, 0.4);
+  color: #9CF2C4;
+}
+
+.stage-badge.translation {
+  background: rgba(31, 181, 201, 0.16);
+  border: 1px solid rgba(31, 181, 201, 0.4);
+  color: #9EEAF4;
+}
+
+.stage-badge.bridging {
+  background: rgba(243, 167, 18, 0.16);
+  border: 1px solid rgba(243, 167, 18, 0.4);
+  color: #FCD58B;
+}
+
+.stage-badge.exploratory {
+  background: rgba(143, 163, 181, 0.15);
+  border: 1px solid rgba(143, 163, 181, 0.35);
+  color: #C9D6E2;
+}
+
+/* ---------- Official Google Sign-In Material Button & Modal ---------- */
+.gsi-material-button {
+  -moz-user-select: none;
+  -webkit-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  background-color: #ffffff;
+  border: 1px solid #747775;
+  border-radius: 20px;
+  box-sizing: border-box;
+  color: #1f1f1f;
+  cursor: pointer;
+  font-family: 'Roboto', 'Inter', arial, sans-serif;
+  font-size: 13.5px;
+  font-weight: 500;
+  height: 38px;
+  letter-spacing: 0.2px;
+  outline: none;
+  overflow: hidden;
+  padding: 0 14px 0 10px;
+  position: relative;
+  text-align: center;
+  transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+  vertical-align: middle;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+}
+
+.gsi-material-button:hover:not(:disabled) {
+  box-shadow: 0 1px 4px rgba(31, 181, 201, 0.35);
+  background-color: #f7f9fb;
+}
+
+.gsi-material-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.gsi-material-button .gsi-material-button-content-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.gsi-material-button .gsi-material-button-icon {
+  height: 18px;
+  width: 18px;
+  flex-shrink: 0;
+}
+
+.gsi-material-button .gsi-material-button-contents {
+  color: #1f1f1f;
+  font-weight: 500;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(4, 8, 15, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+}
+
+.modal-panel {
+  width: 100%;
+  max-width: 560px;
+  background: #0B1524;
+  border: 1px solid rgba(31, 181, 201, 0.4);
+  border-radius: 18px;
+  padding: 1.25rem 1.35rem;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+

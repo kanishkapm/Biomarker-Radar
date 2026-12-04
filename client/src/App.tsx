@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import type { User } from "firebase/auth";
 import { computeThemeScores, computeTherapeuticScores, rescoreAreas } from "./scoring";
+import { initWorkspaceAuth, signInWithGoogleWorkspace } from "./googleWorkspace";
 import { KeyInsightsPage, OverviewPage, PipelinePage, RankingsPage, TargetsBioPage } from "./pages/CorePages";
 import {
   AreaExplorerPage,
@@ -10,20 +12,15 @@ import {
 } from "./pages/AnalyticsPages";
 import { AskTheRadarPage } from "./pages/ChatCopilotPage";
 import type { RadarConfig, RadarData } from "./types";
+import {
+  WORKFLOW_PHASES,
+  WORKFLOW_STEPS,
+  getNextWorkflowStep,
+  getPrevWorkflowStep,
+  getWorkflowStep,
+} from "./workflow";
 
-const NAV: Array<[string, string]> = [
-  ["Overview", "Home"],
-  ["Key insights", "Insights"],
-  ["Rankings", "Rankings"],
-  ["Pipeline", "Pipeline"],
-  ["Targets & Bio", "Targets & Bio"],
-  ["Therapeutic areas", "Therapy areas"],
-  ["Area explorer", "Explorer"],
-  ["Compare areas", "Compare"],
-  ["Global activity", "Global"],
-  ["White space", "Gaps"],
-  ["Ask the Radar", "Chat"],
-];
+const NAV: Array<[string, string]> = WORKFLOW_STEPS.map((s) => [s.key, s.shortLabel]);
 
 export function App() {
   const [data, setData] = useState<RadarData | null>(null);
@@ -40,8 +37,32 @@ export function App() {
   const [watched, setWatched] = useState<string[]>(["neuro_blood", "prs"]);
   const [lastArea, setLastArea] = useState("ctdna_mrd");
   const [chatTab, setChatTab] = useState<"qa" | "copilot" | "cellgemma">("qa");
+  const [guideOpen, setGuideOpen] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<"refresh" | "bio" | null>(null);
+  const [wsUser, setWsUser] = useState<User | null>(null);
+  const [wsToken, setWsToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = initWorkspaceAuth(
+      (user, token) => {
+        setWsUser(user);
+        setWsToken(token);
+      },
+      () => {
+        setWsUser(null);
+        setWsToken(null);
+      },
+    );
+    return unsub;
+  }, []);
+
+  const handleGoogleSignIn = async (): Promise<string | null> => {
+    const { user, accessToken } = await signInWithGoogleWorkspace();
+    setWsUser(user);
+    setWsToken(accessToken);
+    return accessToken;
+  };
 
   useEffect(() => {
     fetch("/api/data")
@@ -93,6 +114,7 @@ export function App() {
       pipeline_terminated: filterArea(data.pipeline_terminated),
       cdx_readiness: filterArea(data.cdx_readiness),
       doc_roles: filterArea(data.doc_roles),
+      validity_scores: filterArea(data.validity_scores ?? []),
     };
 
     const cdxMap: Record<string, string> = {};
@@ -164,6 +186,9 @@ export function App() {
   const watchHits = latestUpdateTs
     ? filteredData.updates.filter((u) => u.ts === latestUpdateTs && watched.includes(u.area_id))
     : [];
+  const currentStep = getWorkflowStep(page);
+  const prevStep = getPrevWorkflowStep(page);
+  const nextStep = getNextWorkflowStep(page);
 
   return (
     <div className="app-shell">
@@ -319,6 +344,78 @@ export function App() {
           </nav>
           <div className="navline" />
 
+          <div className="workflow-bar" role="region" aria-label="Guided workflow">
+            <div className="workflow-meta">
+              <span className="workflow-step-tag">
+                Step {currentStep.step} of {WORKFLOW_STEPS.length} · {currentStep.phase}
+              </span>
+              <span className="workflow-summary">{currentStep.summary}</span>
+            </div>
+            <div className="workflow-actions">
+              <button
+                type="button"
+                className="st-btn sm"
+                onClick={() => setGuideOpen((v) => !v)}
+                aria-expanded={guideOpen}
+              >
+                {guideOpen ? "Hide guide" : "Workflow guide ?"}
+              </button>
+              {prevStep && (
+                <button type="button" className="st-btn sm" onClick={() => setPage(prevStep.key)}>
+                  ← {prevStep.shortLabel}
+                </button>
+              )}
+              {nextStep && (
+                <button type="button" className="st-btn sm primary" onClick={() => setPage(nextStep.key)}>
+                  Next: {nextStep.shortLabel} →
+                </button>
+              )}
+            </div>
+          </div>
+
+          {guideOpen && (
+            <div className="workflow-drawer" role="region" aria-label="Full 4-phase workflow guide">
+              <div className="workflow-drawer-head">
+                <div>
+                  <strong>Guided Biomarker Discovery Workflow (Home → Chat)</strong>
+                  <div className="st-caption" style={{ margin: "0.2rem 0 0" }}>
+                    Follow steps 1 to 11 in order, or jump straight to the view you need.
+                  </div>
+                </div>
+                <button type="button" className="st-btn sm" onClick={() => setGuideOpen(false)}>
+                  ✕ Close guide
+                </button>
+              </div>
+              <div className="workflow-phase-grid">
+                {WORKFLOW_PHASES.map((ph) => {
+                  const steps = WORKFLOW_STEPS.filter((s) => s.phase === ph.phase);
+                  return (
+                    <div className="workflow-phase-col" key={ph.phase}>
+                      <div className="workflow-phase-title">{ph.phase}</div>
+                      <div className="workflow-phase-sub">{ph.subtitle}</div>
+                      {steps.map((s) => (
+                        <button
+                          key={s.key}
+                          type="button"
+                          className={`workflow-step-btn ${page === s.key ? "current" : ""}`}
+                          onClick={() => {
+                            setPage(s.key);
+                            setGuideOpen(false);
+                          }}
+                        >
+                          <div className="ws-title">
+                            {s.step}. {s.title}
+                          </div>
+                          <div className="ws-desc">{s.whenToUse}</div>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {page === "Overview" && (
             <OverviewPage
               scores={scored}
@@ -338,6 +435,9 @@ export function App() {
               names={names}
               tas={tas}
               themes={themes}
+              workspaceToken={wsToken}
+              workspaceEmail={wsUser?.email ?? null}
+              onGoogleSignIn={handleGoogleSignIn}
             />
           )}
           {page === "Rankings" && (
@@ -354,6 +454,8 @@ export function App() {
               preprints={filteredData.preprints}
               docRoles={filteredData.doc_roles}
               docs={filteredData.docs}
+              validityScores={filteredData.validity_scores ?? []}
+              ontology={config.ONTOLOGY}
               names={names}
               shortNames={config.SHORT}
               onSelectArea={setLastArea}
@@ -361,6 +463,11 @@ export function App() {
               onOpenCellGemma={(areaId) => {
                 if (areaId) setLastArea(areaId);
                 setChatTab("cellgemma");
+                setPage("Ask the Radar");
+              }}
+              onOpenCopilot={(areaId) => {
+                setLastArea(areaId);
+                setChatTab("copilot");
                 setPage("Ask the Radar");
               }}
             />
@@ -393,6 +500,9 @@ export function App() {
               onNavigate={setPage}
               activeTab={chatTab}
               onTabChange={setChatTab}
+              workspaceToken={wsToken}
+              workspaceEmail={wsUser?.email ?? null}
+              onGoogleSignIn={handleGoogleSignIn}
             />
           )}
 

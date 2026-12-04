@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { downloadText } from "./CorePages";
+import { downloadText, stageBadgeClass } from "./CorePages";
+import { SlidesExportModal } from "../components/SlidesExportModal";
+import { exportStrategyBriefToSlides } from "../googleSlides";
 import type { CellGemmaResult, ChatMessage, RadarConfig, StrategyBrief } from "../types";
 
 const STARTER_PROMPTS = [
@@ -74,6 +76,9 @@ export function AskTheRadarPage({
   onNavigate,
   activeTab,
   onTabChange,
+  workspaceToken = null,
+  workspaceEmail = null,
+  onGoogleSignIn,
 }: {
   config: RadarConfig;
   names: Record<string, string>;
@@ -82,6 +87,9 @@ export function AskTheRadarPage({
   onNavigate?: (page: string) => void;
   activeTab?: "qa" | "copilot" | "cellgemma";
   onTabChange?: (tab: "qa" | "copilot" | "cellgemma") => void;
+  workspaceToken?: string | null;
+  workspaceEmail?: string | null;
+  onGoogleSignIn?: () => Promise<string | null>;
 }) {
   const areaIds = Object.keys(names);
   const [localTab, setLocalTab] = useState<"qa" | "copilot" | "cellgemma">(activeTab ?? "qa");
@@ -107,6 +115,7 @@ export function AskTheRadarPage({
   const [cpPhase, setCpPhase] = useState<string>("PHASE2");
   const [cpMod, setCpMod] = useState<string>("Targeted / Small Molecule");
   const [briefData, setBriefData] = useState<StrategyBrief | null>(null);
+  const [briefSlidesOpen, setBriefSlidesOpen] = useState(false);
 
   // CellGemma (Gemma 4 E4B) prototype state
   const [cgArea, setCgArea] = useState<string>(
@@ -125,6 +134,8 @@ export function AskTheRadarPage({
   useEffect(() => {
     if (tab === "cellgemma" && areaIds.includes(lastArea)) {
       setCgArea(lastArea);
+    } else if (tab === "copilot" && areaIds.includes(lastArea)) {
+      setCpArea(lastArea);
     }
   }, [tab, lastArea]);
 
@@ -217,6 +228,7 @@ export function AskTheRadarPage({
           content: r.answer || r.error || "Unable to answer.",
           mode: r.mode,
           detectedArea: r.detectedArea,
+          ontologyTerms: Array.isArray(r.ontologyTerms) ? r.ontologyTerms : [],
           followups: Array.isArray(r.followups) ? r.followups : [],
           sources: r.sources || [],
         },
@@ -261,8 +273,10 @@ export function AskTheRadarPage({
   const mdBrief = briefData
     ? `# Translational Biomarker Strategy Brief\n` +
       `**Area:** ${briefData.area_name} (${briefData.label})  \n` +
-      `**Disease:** ${cpDis} · **Phase:** ${cpPhase} · **Modality:** ${cpMod}\n\n` +
-      `- **Scores:** Momentum ${briefData.momentum}/100 · Maturity ${briefData.maturity}/100 · Potential ${briefData.potential}/100\n` +
+      `**Disease:** ${cpDis} · **Phase:** ${cpPhase} · **Modality:** ${cpMod}  \n` +
+      `**Primary Context-of-Use (CoU):** ${briefData.primary_cou ?? "Predictive / Stratification"} · **Qualification Stage:** ${briefData.qualification_stage ?? "Exploratory Discovery"}\n\n` +
+      `- **Scores:** Momentum ${briefData.momentum}/100 · Maturity ${briefData.maturity}/100 · Potential ${briefData.potential}/100 · Validity Index ${briefData.validity_score ?? "—"}/100\n` +
+      `- **Specimen Matrix:** ${briefData.specimen ?? "—"} · **Assay Platform:** ${briefData.assay ?? "—"}\n` +
       `- **Anchored Targets (Open Targets):** ${briefData.genes}\n` +
       `- **FDA CDx Status:** ${briefData.cdx_tier} — ${briefData.cdx_note}\n` +
       `- **Suggested Eligibility Clause:** \`${briefData.eligibility_snippet}\`\n\n` +
@@ -355,31 +369,45 @@ export function AskTheRadarPage({
                     {renderFormattedText(m.content, (n) => handleCitationClick(idx, n))}
 
                     {m.role === "assistant" && (
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
-                        {m.mode && (
-                          <span className="st-caption" style={{ margin: 0 }}>
-                            Mode: {m.mode}
-                          </span>
+                      <>
+                        {m.ontologyTerms && m.ontologyTerms.length > 0 && (
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap", marginTop: "0.45rem" }}>
+                            <span className="st-caption" style={{ margin: 0 }}>
+                              Ontology resolved:
+                            </span>
+                            {m.ontologyTerms.map((term) => (
+                              <span key={term} className="cou-badge">
+                                {term}
+                              </span>
+                            ))}
+                          </div>
                         )}
-                        {canExplore && m.detectedArea && (
-                          <>
-                            <button
-                              type="button"
-                              className="chip-btn selected"
-                              onClick={() => handleOpenInExplorer(m.detectedArea!)}
-                            >
-                              Explore {config.SHORT[m.detectedArea] ?? names[m.detectedArea]} →
-                            </button>
-                            <button
-                              type="button"
-                              className="chip-btn"
-                              onClick={() => handleOpenInCopilot(m.detectedArea!)}
-                            >
-                              Build Strategy Brief →
-                            </button>
-                          </>
-                        )}
-                      </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
+                          {m.mode && (
+                            <span className="st-caption" style={{ margin: 0 }}>
+                              Mode: {m.mode}
+                            </span>
+                          )}
+                          {canExplore && m.detectedArea && (
+                            <>
+                              <button
+                                type="button"
+                                className="chip-btn selected"
+                                onClick={() => handleOpenInExplorer(m.detectedArea!)}
+                              >
+                                Explore {config.SHORT[m.detectedArea] ?? names[m.detectedArea]} →
+                              </button>
+                              <button
+                                type="button"
+                                className="chip-btn"
+                                onClick={() => handleOpenInCopilot(m.detectedArea!)}
+                              >
+                                Build Strategy Brief →
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </>
                     )}
 
                     {isLatestAssistant && m.followups && m.followups.length > 0 && (
@@ -479,7 +507,14 @@ export function AskTheRadarPage({
           <div className="grid-2">
             <div className="st-field">
               <label>Biomarker area</label>
-              <select className="st-select" value={activeCpArea} onChange={(e) => setCpArea(e.target.value)}>
+              <select
+                className="st-select"
+                value={activeCpArea}
+                onChange={(e) => {
+                  setCpArea(e.target.value);
+                  onSelectArea?.(e.target.value);
+                }}
+              >
                 {areaIds.map((id) => (
                   <option key={id} value={id}>
                     {names[id]}
@@ -518,7 +553,7 @@ export function AskTheRadarPage({
 
           {briefData && (
             <div>
-              <div className="grid-4">
+              <div className="grid-5">
                 <div className="st-metric">
                   <div className="m-label">Area momentum</div>
                   <div className="m-value">{briefData.momentum.toFixed(0)}/100</div>
@@ -528,8 +563,16 @@ export function AskTheRadarPage({
                   <div className="m-value">{briefData.potential.toFixed(0)}/100</div>
                 </div>
                 <div className="st-metric">
+                  <div className="m-label">Validity Index</div>
+                  <div className="m-value">
+                    {briefData.validity_score !== null && briefData.validity_score !== undefined
+                      ? `${briefData.validity_score}/100`
+                      : "—"}
+                  </div>
+                </div>
+                <div className="st-metric">
                   <div className="m-label">CDx readiness</div>
-                  <div className="m-value" style={{ fontSize: "1.15rem" }}>
+                  <div className="m-value" style={{ fontSize: "1.08rem" }}>
                     {briefData.cdx_tier}
                   </div>
                 </div>
@@ -544,6 +587,18 @@ export function AskTheRadarPage({
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginBottom: "0.8rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+                  <strong>Context-of-Use (CoU):</strong>{" "}
+                  <span className="cou-badge">{briefData.primary_cou ?? "Predictive / Stratification"}</span>
+                  <strong>Qualification stage:</strong>{" "}
+                  <span className={stageBadgeClass(briefData.qualification_stage ?? "Exploratory Discovery")}>
+                    {briefData.qualification_stage ?? "Exploratory Discovery"}
+                  </span>
+                </div>
+                <div>
+                  <strong>Specimen matrix &amp; assay platform:</strong>{" "}
+                  {briefData.specimen ?? "—"} · <code className="inline">{briefData.assay ?? "—"}</code>
+                </div>
                 <div>
                   <strong>Anchored Open Targets genes:</strong> {briefData.genes}
                 </div>
@@ -598,14 +653,34 @@ export function AskTheRadarPage({
                 </div>
               </details>
 
-              <button
-                className="st-btn"
-                onClick={() =>
-                  downloadText(`strategy_${activeCpArea}_${cpPhase.toLowerCase()}.md`, mdBrief, "text/markdown")
-                }
-              >
-                Download Strategy Brief (Markdown)
-              </button>
+              <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
+                <button
+                  className="st-btn"
+                  onClick={() =>
+                    downloadText(`strategy_${activeCpArea}_${cpPhase.toLowerCase()}.md`, mdBrief, "text/markdown")
+                  }
+                >
+                  Download Strategy Brief (Markdown)
+                </button>
+                <button type="button" className="st-btn primary" onClick={() => setBriefSlidesOpen(true)}>
+                  Export Brief to Google Slides
+                </button>
+              </div>
+              <SlidesExportModal
+                open={briefSlidesOpen}
+                onClose={() => setBriefSlidesOpen(false)}
+                defaultDeckTitle={`Biomarker Strategy Brief: ${briefData.area_name} (${cpDis})`}
+                slideSummaryLines={[
+                  `Slide 1: Context-of-Use (${briefData.primary_cou ?? "Predictive"}), Validity Index (${briefData.validity_score ?? "—"}/100) & Radar Scores`,
+                  `Slide 2: FDA CDx Readiness (${briefData.cdx_tier}), Phase 2/3 Attrition & White Space`,
+                  `Slide 3: Open Targets Gene Anchors & Trial Eligibility Clause`,
+                  `Slide 4: Indexed PubMed / ClinicalTrials.gov Evidence (${briefData.evidence.length} records)`,
+                ]}
+                accessToken={workspaceToken}
+                userEmail={workspaceEmail}
+                onSignIn={onGoogleSignIn ?? (async () => null)}
+                onExecuteExport={(token, opts) => exportStrategyBriefToSlides(token, briefData, opts)}
+              />
             </div>
           )}
         </div>

@@ -283,12 +283,23 @@ export const GENE_ENSEMBL: Record<string, string> = {
   GDF15: "ENSG00000130513",
 };
 
+export type ContextOfUse =
+  | "Predictive / Stratification"
+  | "Surrogate / Endpoint"
+  | "Diagnostic / Screening"
+  | "Prognostic / Risk"
+  | "Pharmacodynamic (PD)"
+  | "Safety / Toxicity";
+
 export interface AreaBioMeta {
   genes: string[];
   cdx_tier: string;
   cdx_query: string;
   cdx_note: string;
   entities: string[];
+  primary_cou: ContextOfUse;
+  specimen: string;
+  assay: string;
 }
 
 export const AREA_BIO: Record<string, AreaBioMeta> = {
@@ -298,6 +309,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"circulating tumor DNA" OR "liquid biopsy" OR "Guardant360" OR "FoundationOne Liquid"',
     cdx_note: "FDA-cleared ctDNA CDx panels (e.g., Guardant360 CDx, FoundationOne Liquid CDx); MRD assays expanding.",
     entities: ["ctDNA", "MRD", "EGFR", "KRAS", "ESR1", "PIK3CA", "TP53"],
+    primary_cou: "Surrogate / Endpoint",
+    specimen: "Plasma (cfDNA)",
+    assay: "Targeted NGS / Tumor-informed ddPCR",
   },
   liquid_biopsy: {
     genes: ["EGFR", "KRAS", "ERBB2", "TP53"],
@@ -305,6 +319,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"liquid biopsy" OR "cell-free DNA"',
     cdx_note: "Cleared liquid biopsy CDx in NSCLC/breast; MCED screening tests remain LDT/breakthrough stage.",
     entities: ["cfDNA", "CTCs", "MCED", "ctDNA", "EGFR", "KRAS"],
+    primary_cou: "Diagnostic / Screening",
+    specimen: "Plasma (cfDNA / CTCs)",
+    assay: "Hybrid-capture NGS / Methylation sequencing",
   },
   neuro_blood: {
     genes: ["MAPT", "NEFL", "APP", "TREM2", "LRRK2", "SNCA"],
@@ -312,6 +329,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"p-tau" OR "amyloid" OR "neurofilament"',
     cdx_note: "CSF & emerging plasma p-tau217 / amyloid IVD clearances; blood NfL/TREM2 largely RUO/LDT.",
     entities: ["p-tau217", "p-tau181", "NfL", "Abeta42/40", "GFAP", "TREM2", "alpha-synuclein"],
+    primary_cou: "Diagnostic / Screening",
+    specimen: "Plasma / CSF",
+    assay: "Ultrasensitive Immunoassay (SIMOA / ECL / LC-MS)",
   },
   immuno_response: {
     genes: ["CD274", "MSH2", "IFNG", "STAT1"],
@@ -319,6 +339,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"PD-L1" OR "microsatellite instability" OR "tumor mutational burden"',
     cdx_note: "Established FDA-cleared CDx (PD-L1 IHC 22C3/SP142, TMB, MSI-H/dMMR).",
     entities: ["PD-L1", "TMB", "MSI-H", "dMMR", "IFN-gamma", "TILs"],
+    primary_cou: "Predictive / Stratification",
+    specimen: "FFPE Tumor Tissue",
+    assay: "IHC (22C3/SP142) / Comprehensive NGS",
   },
   cgt_markers: {
     genes: ["CD19", "TNFRSF17", "IFNG"],
@@ -326,6 +349,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"CAR-T" OR "chimeric antigen receptor"',
     cdx_note: "Vector copy number, CAR persistence & CRS cytokines (IL-6/IFN-g) run via central CLIA labs.",
     entities: ["CD19", "BCMA", "CAR persistence", "IL-6", "vector copy number", "CRS"],
+    primary_cou: "Safety / Toxicity",
+    specimen: "Whole Blood / Serum / PBMC",
+    assay: "Flow Cytometry / ddPCR / Multiplex Cytokine ELISA",
   },
   microbiome: {
     genes: ["IL23A", "S100A8"],
@@ -333,6 +359,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"microbiome" AND "diagnostic"',
     cdx_note: "No FDA-cleared microbiome biomarker CDx yet; mostly exploratory 16S/metagenomic signatures.",
     entities: ["16S rRNA", "shotgun metagenomics", "SCFA", "Akkermansia", "gut dysbiosis"],
+    primary_cou: "Pharmacodynamic (PD)",
+    specimen: "Stool / Mucosal Swab",
+    assay: "Shotgun Metagenomics / 16S rRNA Sequencing",
   },
   pgx: {
     genes: ["CYP2C19", "DPYD", "UGT1A1"],
@@ -340,6 +369,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"CYP2C19" OR "UGT1A1" OR "pharmacogenomic"',
     cdx_note: "FDA PGx labeling & cleared genotyping assays for CYP2C19, UGT1A1, TPMT; DPYD evolving.",
     entities: ["CYP2C19", "CYP2D6", "DPYD", "UGT1A1", "TPMT", "HLA-B*57:01"],
+    primary_cou: "Safety / Toxicity",
+    specimen: "Whole Blood / Buccal Swab",
+    assay: "qPCR Genotyping / PGx Array",
   },
   germline: {
     genes: ["BRCA1", "BRCA2", "MSH2", "TP53"],
@@ -347,6 +379,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"BRCA1" OR "BRCA2" OR "Lynch syndrome"',
     cdx_note: "FDA-cleared BRCA1/2 CDx (BRACAnalysis CDx) for PARP inhibitors; Lynch panel IVDs.",
     entities: ["BRCA1", "BRCA2", "PALB2", "MLH1", "MSH2", "HRD"],
+    primary_cou: "Predictive / Stratification",
+    specimen: "Whole Blood / Saliva",
+    assay: "Hereditary Germline NGS Panel",
   },
   ai_imaging: {
     genes: ["ERBB2", "CD274", "EGFR"],
@@ -354,6 +389,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"digital pathology" OR "radiomics"',
     cdx_note: "Growing FDA 510(k)/De Novo AI pathology & radiology clearances (SaMD); biomarker scoring emerging.",
     entities: ["WSI AI", "radiomics", "HER2-low AI", "TROP2 QCS", "deep learning pathology"],
+    primary_cou: "Predictive / Stratification",
+    specimen: "Digitized H&E / IHC Slide / CT-MRI",
+    assay: "Deep Learning SaMD / Quantitative Spatial Pathology",
   },
   multiomics: {
     genes: ["GDF15", "GLP1R", "IL23A", "TREM2"],
@@ -361,6 +399,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"proteomic" OR "metabolomic"',
     cdx_note: "High-plex proteomic/metabolomic panels (Olink, SomaScan) deployed via CLIA LDTs; CDx rare.",
     entities: ["Olink proteomic", "SomaScan", "GDF-15", "metabolomic panel", "multi-omics"],
+    primary_cou: "Pharmacodynamic (PD)",
+    specimen: "Plasma / Serum",
+    assay: "High-Plex Proteomics (PEA / Aptamer) + LC-MS",
   },
   cardio: {
     genes: ["NPPB", "TNNI3", "PCSK9", "LPA", "GDF15"],
@@ -368,6 +409,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"troponin" OR "NT-proBNP" OR "lipoprotein(a)"',
     cdx_note: "Mature FDA-cleared IVDs for hs-TnT/hs-TnI & NT-proBNP; Lp(a) standardized assays for antisense trials.",
     entities: ["hs-cTnT", "NT-proBNP", "Lp(a)", "PCSK9", "GDF-15", "GLP-1"],
+    primary_cou: "Prognostic / Risk",
+    specimen: "Serum / Plasma",
+    assay: "Automated Chemiluminescent Immunoassay (CLIA)",
   },
   companion_dx: {
     genes: ["EGFR", "KRAS", "ERBB2", "BRCA1", "CD274"],
@@ -375,6 +419,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"companion diagnostic"',
     cdx_note: "Direct FDA PMA pathway; core commercial mechanism for targeted oncology & precision therapies.",
     entities: ["CDx", "EGFR", "KRAS G12C", "HER2", "ALK", "PD-L1", "BRCA1/2"],
+    primary_cou: "Predictive / Stratification",
+    specimen: "FFPE Tumor Tissue / Plasma",
+    assay: "FDA-Approved PMA NGS / IHC / FISH",
   },
   autoimmune: {
     genes: ["S100A8", "IFNG", "STAT1", "IL23A"],
@@ -382,6 +429,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"calprotectin" OR "autoantibody"',
     cdx_note: "Cleared IVDs for fecal calprotectin & classic autoantibodies; IFN gene signature panels remain LDT/trial.",
     entities: ["calprotectin", "IFN signature", "anti-CCP", "ANA", "IL-23", "STAT1"],
+    primary_cou: "Pharmacodynamic (PD)",
+    specimen: "Serum / Stool / Whole Blood",
+    assay: "ELISA / Multiplex Autoantibody / RNA Transcript Signature",
   },
   epigenetic: {
     genes: ["MGMT", "DNMT3A"],
@@ -389,6 +439,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"methylation" AND "biomarker"',
     cdx_note: "Cleared stool/blood CRC methylation IVDs (e.g., Septin9/Cologuard); MGMT & methylation clocks LDT/RUO.",
     entities: ["MGMT promoter", "cfDNA methylation", "DNMT3A", "DunedinPACE", "GrimAge"],
+    primary_cou: "Diagnostic / Screening",
+    specimen: "Plasma (cfDNA) / FFPE / Stool",
+    assay: "Bisulfite Methylation Array / Targeted EM-seq",
   },
   digital_bm: {
     genes: ["LRRK2", "SNCA", "GLP1R"],
@@ -396,6 +449,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"digital biomarker" OR "wearable"',
     cdx_note: "510(k)-cleared ECG/sleep/actigraphy devices; composite digital endpoints undergoing FDA MDDT qualification.",
     entities: ["actigraphy", "PPG/ECG", "gait velocity", "voice biomarker", "CGM"],
+    primary_cou: "Surrogate / Endpoint",
+    specimen: "Continuous Sensor Stream",
+    assay: "Wearable Actigraphy / PPG / Acoustic ML",
   },
   wes_wgs: {
     genes: ["BRCA1", "TP53", "LRRK2", "DNMT3A"],
@@ -403,6 +459,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"whole exome" OR "whole genome"',
     cdx_note: "Clinical WES/WGS broadly offered as CLIA LDTs for rare disease & oncology; targeted CDx panels cleared.",
     entities: ["WES", "WGS", "germline variant", "somatic SNV", "CNV"],
+    primary_cou: "Diagnostic / Screening",
+    specimen: "Whole Blood / Fresh-Frozen or FFPE",
+    assay: "Short-Read / Long-Read Exome & Genome Sequencing",
   },
   prs: {
     genes: ["PCSK9", "LPA", "APP", "BRCA1", "GLP1R"],
@@ -410,6 +469,9 @@ export const AREA_BIO: Record<string, AreaBioMeta> = {
     cdx_query: '"polygenic risk score"',
     cdx_note: "No FDA-cleared CDx yet; strong academic publication lead vs. minimal interventional trials.",
     entities: ["PRS", "PGS", "GWAS risk score", "APOE4 + PRS", "CAD PRS"],
+    primary_cou: "Prognostic / Risk",
+    specimen: "Whole Blood / Saliva",
+    assay: "Genome-Wide Imputed SNP Genotyping Array / Low-Pass WGS",
   },
 };
 

@@ -3,6 +3,7 @@ import { AREA_BIO, AREAS, SHORT } from "./config.ts";
 import type { DocRecord } from "./bioinformatics.ts";
 import type { RadarDataset } from "./dataSeed.ts";
 import type { AreaScoreRow } from "./model.ts";
+import { AREA_ONTOLOGIES, expandOntologyQuery } from "./ontology.ts";
 
 const STOP = new Set(
   "a an the of and or to in on for with by is are was were be been this that these those as at it its from which what how why who when where can could should would will may might do does did than then into over under about across between among their there have has had not no we our us you your".split(
@@ -98,11 +99,13 @@ const AREA_ALIASES: Array<[string, RegExp]> = [
 
 function detectMentionedAreas(text: string): string[] {
   const lower = text.toLowerCase();
-  const found: string[] = [];
+  const found = new Set<string>();
   for (const [aid, rx] of AREA_ALIASES) {
-    if (lower.includes(aid) || rx.test(text)) found.push(aid);
+    if (lower.includes(aid) || rx.test(text)) found.add(aid);
   }
-  return found;
+  const ont = expandOntologyQuery(text);
+  for (const aid of ont.matchedAreas) found.add(aid);
+  return Array.from(found);
 }
 
 function structuredContext(areaIds: string[], dataset: RadarDataset): string {
@@ -112,10 +115,12 @@ function structuredContext(areaIds: string[], dataset: RadarDataset): string {
     const r = scMap.get(a);
     if (!r) continue;
     const meta = AREA_BIO[a];
+    const ont = AREA_ONTOLOGIES[a];
     const genes = (meta?.genes ?? []).slice(0, 4).join(", ");
     const cdx = dataset.cdx_readiness.find((c) => c.area_id === a)?.cdx_tier ?? meta?.cdx_tier ?? "n/a";
+    const ontTag = ont ? `ontology=[${ont.ncit_id}, ${ont.efo_id}, ${ont.best_category}, ${ont.specimen_id}]` : "";
     lines.push(
-      `- ${r.name}: label=${r.label}, momentum=${Math.round(r.momentum)}/100, maturity=${Math.round(r.maturity)}/100, potential=${Math.round(r.potential)}/100, rank ${r.rank} of ${dataset.scores.length}, trials ${r.trials_last5} (last 5y), forecast ~${Math.round(r.forecast_2030)} trials/yr by 2030, CDx=${cdx}, anchor_genes=[${genes}]`,
+      `- ${r.name}: label=${r.label}, momentum=${Math.round(r.momentum)}/100, maturity=${Math.round(r.maturity)}/100, potential=${Math.round(r.potential)}/100, rank ${r.rank} of ${dataset.scores.length}, trials ${r.trials_last5} (last 5y), forecast ~${Math.round(r.forecast_2030)} trials/yr by 2030, CDx=${cdx}, anchor_genes=[${genes}] ${ontTag}`,
     );
   }
   return lines.join("\n");
@@ -502,14 +507,15 @@ export async function answerQuestion(
   }
 
   const k = opts.k ?? 6;
-  let searchQ = trimmed;
+  const ontExp = expandOntologyQuery(trimmed);
+  let searchQ = ontExp.expandedQuery || trimmed;
   const prevUser = history.filter((m) => m.role === "user").map((m) => m.content);
   const prevAssistant = history.filter((m) => m.role === "assistant").map((m) => m.content);
   const mentionedNow = detectMentionedAreas(trimmed);
   const mentionedPrev = prevUser.length ? detectMentionedAreas(`${prevUser[prevUser.length - 1]} ${prevAssistant[prevAssistant.length - 1] ?? ""}`) : [];
 
   if (prevUser.length && tokenize(trimmed).length < 6) {
-    searchQ = `${prevUser[prevUser.length - 1]} ${trimmed}`;
+    searchQ = `${prevUser[prevUser.length - 1]} ${searchQ}`;
   }
 
   let hits: SearchHit[];
@@ -594,6 +600,7 @@ export async function answerQuestion(
     answer: text ?? localResult.text,
     mode,
     detectedArea: localResult.detectedArea,
+    ontologyTerms: ontExp.resolvedLabels,
     followups: localResult.followups,
     sources: hits.map((h, i) => ({
       n: i + 1,

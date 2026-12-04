@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { QuadrantChart } from "../components/Charts";
 import { KnowledgeGraph } from "../components/KnowledgeGraph";
+import { OntologyExplorer } from "../components/OntologyExplorer";
 import { PlotlyChart } from "../components/PlotlyChart";
+import { SlidesExportModal } from "../components/SlidesExportModal";
+import { exportInsightsToSlides } from "../googleSlides";
 import type {
   AreaScoreRow,
   BioTargetRow,
@@ -9,12 +12,21 @@ import type {
   CountryRow,
   DocRecord,
   DocRoleRow,
+  OntologyRegistryPayload,
   PreprintRow,
   RadarConfig,
   RadarData,
   TaScoreRow,
   ThemeScoreRow,
+  ValidityScoreRow,
 } from "../types";
+
+export function stageBadgeClass(stage: string): string {
+  if (stage.includes("Qualified")) return "stage-badge qualified";
+  if (stage.includes("Translation")) return "stage-badge translation";
+  if (stage.includes("Bridging")) return "stage-badge bridging";
+  return "stage-badge exploratory";
+}
 
 export function downloadText(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -250,6 +262,9 @@ export function KeyInsightsPage({
   names,
   tas,
   themes,
+  workspaceToken = null,
+  workspaceEmail = null,
+  onGoogleSignIn,
 }: {
   scores: AreaScoreRow[];
   data: RadarData;
@@ -257,7 +272,11 @@ export function KeyInsightsPage({
   names: Record<string, string>;
   tas: TaScoreRow[];
   themes: ThemeScoreRow[];
+  workspaceToken?: string | null;
+  workspaceEmail?: string | null;
+  onGoogleSignIn?: () => Promise<string | null>;
 }) {
+  const [slidesOpen, setSlidesOpen] = useState(false);
   const ins: Array<{ title: string; body: string }> = [];
 
   const top = [...scores].sort((a, b) => b.potential - a.potential)[0];
@@ -385,9 +404,27 @@ export function KeyInsightsPage({
           </div>
         ))}
       </div>
-      <button className="st-btn" onClick={() => downloadText("biomarker_insights.md", md, "text/markdown")}>
-        Download insights (Markdown)
-      </button>
+      <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
+        <button className="st-btn" onClick={() => downloadText("biomarker_insights.md", md, "text/markdown")}>
+          Download insights (Markdown)
+        </button>
+        <button type="button" className="st-btn primary" onClick={() => setSlidesOpen(true)}>
+          Export Insights to Google Slides
+        </button>
+      </div>
+      <SlidesExportModal
+        open={slidesOpen}
+        onClose={() => setSlidesOpen(false)}
+        defaultDeckTitle={`Biomarker Radar: Key Landscape Insights (${config.WS_FROM}–${config.WS_TO})`}
+        slideSummaryLines={[
+          `Landscape Insights Deck (${Math.max(1, Math.ceil(ins.length / 4))} formatted slides)`,
+          ...ins.slice(0, 4).map((x) => x.title.replace(/^[^\w]+/, "")),
+        ]}
+        accessToken={workspaceToken}
+        userEmail={workspaceEmail}
+        onSignIn={onGoogleSignIn ?? (async () => null)}
+        onExecuteExport={(token, opts) => exportInsightsToSlides(token, ins, opts)}
+      />
     </div>
   );
 }
@@ -745,11 +782,14 @@ export function TargetsBioPage({
   preprints,
   docRoles,
   docs,
+  validityScores = [],
+  ontology,
   names,
   shortNames,
   onSelectArea,
   onNavigate,
   onOpenCellGemma,
+  onOpenCopilot,
 }: {
   bioTargets: BioTargetRow[];
   cdxList: CdxReadinessRow[];
@@ -757,17 +797,22 @@ export function TargetsBioPage({
   preprints: PreprintRow[];
   docRoles: DocRoleRow[];
   docs: DocRecord[];
+  validityScores?: ValidityScoreRow[];
+  ontology?: OntologyRegistryPayload;
   names: Record<string, string>;
   shortNames: Record<string, string>;
   onSelectArea?: (areaId: string) => void;
   onNavigate?: (page: string) => void;
   onOpenCellGemma?: (areaId?: string) => void;
+  onOpenCopilot?: (areaId: string) => void;
 }) {
   const areaIds = Object.keys(names);
   const [netScope, setNetScope] = useState<string>("All areas");
   const [modFilter, setModFilter] = useState<string>("All");
   const [stageFilter, setStageFilter] = useState<string>("All");
   const [roleFilter, setRoleFilter] = useState<string>("All");
+  const [couFilter, setCouFilter] = useState<string>("All");
+  const [specimenFilter, setSpecimenFilter] = useState<string>("All");
 
   const uniqueGenes = new Set(bioTargets.map((b) => b.gene_symbol)).size;
   const totalDrugs = Array.from(
@@ -827,6 +872,50 @@ export function TargetsBioPage({
 
   const ppMap = new Map(preprints.map((p) => [p.area_id, p]));
 
+  const couOptions = Array.from(new Set(validityScores.map((v) => v.primary_cou)));
+  const specimenOptions = Array.from(new Set(validityScores.map((v) => v.specimen))).sort();
+  const filteredValidity = validityScores.filter(
+    (v) =>
+      (netScope === "All areas" || v.area_id === netScope) &&
+      (couFilter === "All" || v.primary_cou === couFilter) &&
+      (specimenFilter === "All" || v.specimen === specimenFilter),
+  );
+  const validityForChart = [...filteredValidity].sort((a, b) => a.validity_score - b.validity_score);
+  const validityTraces = [
+    {
+      type: "bar",
+      orientation: "h",
+      name: "Disease association (0–25)",
+      y: validityForChart.map((v) => shortNames[v.area_id] ?? v.name),
+      x: validityForChart.map((v) => v.disease_association),
+      marker: { color: "#1FB5C9" },
+    },
+    {
+      type: "bar",
+      orientation: "h",
+      name: "Clinical outcomes (0–25)",
+      y: validityForChart.map((v) => shortNames[v.area_id] ?? v.name),
+      x: validityForChart.map((v) => v.clinical_outcomes),
+      marker: { color: "#21C372" },
+    },
+    {
+      type: "bar",
+      orientation: "h",
+      name: "Assay verification (0–25)",
+      y: validityForChart.map((v) => shortNames[v.area_id] ?? v.name),
+      x: validityForChart.map((v) => v.assay_verification),
+      marker: { color: "#F3A712" },
+    },
+    {
+      type: "bar",
+      orientation: "h",
+      name: "Multi-source breadth (0–25)",
+      y: validityForChart.map((v) => shortNames[v.area_id] ?? v.name),
+      x: validityForChart.map((v) => v.multi_source_breadth),
+      marker: { color: "#A78BFA" },
+    },
+  ];
+
   return (
     <div>
       <h2>Bioinformatics, Knowledge Graph &amp; CDx Readiness</h2>
@@ -873,6 +962,7 @@ export function TargetsBioPage({
       <KnowledgeGraph
         targets={netDf}
         cdxList={cdxList}
+        ontology={ontology}
         names={names}
         shortNames={shortNames}
         scopeArea={netScope}
@@ -886,6 +976,114 @@ export function TargetsBioPage({
           else onNavigate?.("Ask the Radar");
         }}
       />
+
+      <OntologyExplorer
+        ontology={ontology}
+        names={names}
+        onFilterGraphArea={(aid) => setNetScope(aid)}
+        onOpenCopilot={(aid) => onOpenCopilot?.(aid)}
+      />
+
+      <h3>Context-of-Use (CoU) &amp; Biomarker Validity Index (Discovery → Qualified CDx)</h3>
+      <div className="st-caption">
+        Harmonizes each biomarker area by primary Context-of-Use (FDA-NIH BEST taxonomy), specimen matrix, assay
+        platform, and a 4-pillar Validity Index (0–100) bridging exploratory discovery to FDA/EMA qualification.
+      </div>
+
+      <div className="kg-toolbar" style={{ marginBottom: "0.75rem" }}>
+        <div className="chip-list" aria-label="Filter by Context-of-Use">
+          {["All", ...couOptions].map((cou) => (
+            <button
+              key={cou}
+              type="button"
+              className={`chip-btn ${couFilter === cou ? "selected" : ""}`}
+              onClick={() => setCouFilter(cou)}
+            >
+              {cou}
+            </button>
+          ))}
+        </div>
+        <div className="st-field" style={{ minWidth: 230, marginBottom: 0 }}>
+          <label htmlFor="specimen-filter">Specimen matrix</label>
+          <select
+            id="specimen-filter"
+            className="st-select"
+            value={specimenFilter}
+            onChange={(e) => setSpecimenFilter(e.target.value)}
+          >
+            <option value="All">All specimen matrices</option>
+            {specimenOptions.map((sp) => (
+              <option key={sp} value={sp}>
+                {sp}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {filteredValidity.length > 0 ? (
+        <>
+          <PlotlyChart
+            data={validityTraces}
+            layout={{
+              title: "Biomarker Validity Index Breakdown (4 Translational Pillars, 0–100)",
+              barmode: "stack",
+              height: Math.max(280, Math.min(540, 120 + filteredValidity.length * 26)),
+              margin: { l: 175, r: 25, t: 45, b: 40 },
+              xaxis: { title: "Validity Index (0–100)", range: [0, 102], gridcolor: "rgba(160,185,205,0.08)" },
+            }}
+          />
+
+          <div className="table-wrap">
+            <table className="st-table">
+              <thead>
+                <tr>
+                  <th>Area</th>
+                  <th>Primary CoU</th>
+                  <th>Specimen matrix</th>
+                  <th>Assay platform</th>
+                  <th>Validity Index</th>
+                  <th>Qualification stage</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredValidity.map((v) => (
+                  <tr key={v.area_id}>
+                    <td>
+                      <strong>{v.name}</strong>
+                    </td>
+                    <td>
+                      <span className="cou-badge">{v.primary_cou}</span>
+                    </td>
+                    <td>{v.specimen}</td>
+                    <td>{v.assay}</td>
+                    <td>
+                      <ProgressCell value={v.validity_score} max={100} text={`${v.validity_score}/100`} />
+                    </td>
+                    <td>
+                      <span className={stageBadgeClass(v.qualification_stage)}>{v.qualification_stage}</span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="st-btn sm"
+                        onClick={() => onOpenCopilot?.(v.area_id)}
+                      >
+                        Build Brief →
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <div className="st-callout info">
+          No biomarker areas match the selected Context-of-Use and Specimen filter combination.
+        </div>
+      )}
 
       <h3>Modality Tractability Landscape Across Biomarker Areas</h3>
       {tractAreas.length > 0 && (

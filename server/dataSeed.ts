@@ -11,6 +11,7 @@ import {
   type PreprintRow,
   type TerminatedPipelineRow,
 } from "./bioinformatics.ts";
+import { computeValidityScores, type ValidityScoreRow } from "./validity.ts";
 import {
   backtest,
   buildBaseFeatures,
@@ -65,6 +66,7 @@ export interface RadarDataset {
   derisk_disease: DeriskDiseaseRow[];
   cdx_readiness: CdxReadinessRow[];
   doc_roles: DocRoleRow[];
+  validity_scores: ValidityScoreRow[];
   meta: Record<string, string>;
 }
 
@@ -530,6 +532,10 @@ export function generateSeedDataset(): RadarDataset {
     { ts: "2026-04-15 03:12", area_id: "digital_bm", source: "pubmed", ref: "PMID:39401299", title: "Wearable actigraphy and gait velocity digital biomarkers as secondary endpoints in Parkinson disease trials", year: 2025 },
   ];
 
+  const bio_targets = baselineBioTargets();
+  const cdx_readiness = baselineCdxReadiness();
+  const validity_scores = computeValidityScores(scored, bio_targets, cdx_readiness, preprints, doc_roles);
+
   return {
     counts,
     scores: scored,
@@ -543,12 +549,13 @@ export function generateSeedDataset(): RadarDataset {
     updates,
     pipeline,
     ta_grid,
-    bio_targets: baselineBioTargets(),
+    bio_targets,
     preprints,
     pipeline_terminated,
     derisk_disease,
-    cdx_readiness: baselineCdxReadiness(),
+    cdx_readiness,
     doc_roles,
+    validity_scores,
     meta: {
       collected_at: "2026-04-15 03:12",
       last_refresh: "2026-04-15 03:12",

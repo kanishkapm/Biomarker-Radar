@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { BioTargetRow, CdxReadinessRow } from "../types";
+import type { BioTargetRow, CdxReadinessRow, OntologyRegistryPayload } from "../types";
 
 export type KgNodeKind = "area" | "gene" | "pathway" | "drug" | "disease";
 
@@ -8,6 +8,8 @@ export interface KgNode {
   kind: KgNodeKind;
   label: string;
   subtitle?: string;
+  ontologyId?: string;
+  ontologyMeta?: string;
   score?: number;
   meta?: BioTargetRow;
   areaId?: string;
@@ -59,9 +61,13 @@ function buildKnowledgeGraph(
     showDrugs: boolean;
     showDiseases: boolean;
     maxTargets: number;
+    ontology?: OntologyRegistryPayload;
   },
 ): { nodes: KgNode[]; edges: KgEdge[]; allTriples: Array<{ subject: string; predicate: string; object: string; ot_score: number }> } {
   const cdxByArea = new Map(cdxList.map((c) => [c.area_id, c.cdx_tier]));
+  const areaOntMap = new Map((options.ontology?.areas ?? []).map((a) => [a.area_id, a]));
+  const geneOntMap = new Map((options.ontology?.genes ?? []).map((g) => [g.symbol, g]));
+  const disOntList = options.ontology?.diseases ?? [];
   const allTriples: Array<{ subject: string; predicate: string; object: string; ot_score: number }> = [];
 
   for (const t of targets) {
@@ -93,12 +99,16 @@ function buildKnowledgeGraph(
   for (const t of subset) {
     const areaId = `area:${t.area_id}`;
     const geneId = `gene:${t.gene_symbol}`;
+    const aOnt = areaOntMap.get(t.area_id);
+    const gOnt = geneOntMap.get(t.gene_symbol);
 
     ensureNode({
       id: areaId,
       kind: "area",
       label: shortNames[t.area_id] ?? names[t.area_id] ?? t.area_id,
       subtitle: names[t.area_id] ?? t.area_id,
+      ontologyId: aOnt ? `${aOnt.ncit_id} · ${aOnt.efo_id}` : undefined,
+      ontologyMeta: aOnt ? `${aOnt.best_category} · ${aOnt.specimen_id} (${aOnt.specimen_class})` : undefined,
       areaId: t.area_id,
       cdxTier: cdxByArea.get(t.area_id) ?? "Exploratory",
     });
@@ -108,6 +118,8 @@ function buildKnowledgeGraph(
       kind: "gene",
       label: t.gene_symbol,
       subtitle: `${t.ensembl_id} · ${t.approved_name || t.gene_symbol}`,
+      ontologyId: gOnt ? `${gOnt.hgnc_id} · UniProt:${gOnt.uniprot_id}` : t.ensembl_id,
+      ontologyMeta: gOnt ? `${gOnt.go_id} (${gOnt.go_process})` : undefined,
       score: t.ot_score,
       meta: t,
       areaId: t.area_id,
@@ -122,6 +134,7 @@ function buildKnowledgeGraph(
         kind: "pathway",
         label: t.top_pathway.length > 26 ? `${t.top_pathway.slice(0, 25)}…` : t.top_pathway,
         subtitle: t.top_pathway,
+        ontologyId: "Reactome Pathway",
       });
       addEdge(geneId, pId, "involved_in");
     }
@@ -134,6 +147,7 @@ function buildKnowledgeGraph(
           kind: "drug",
           label: dr.length > 22 ? `${dr.slice(0, 21)}…` : dr,
           subtitle: `${dr} (${t.max_drug_stage})`,
+          ontologyId: `Stage: ${t.max_drug_stage}`,
         });
         addEdge(geneId, dId, "targeted_by");
       }
@@ -141,11 +155,18 @@ function buildKnowledgeGraph(
 
     if (options.showDiseases && t.top_disease) {
       const disId = `disease:${t.top_disease}`;
+      const dOnt = disOntList.find(
+        (d) =>
+          t.top_disease.toLowerCase().includes(d.label.toLowerCase()) ||
+          d.synonyms.some((s) => t.top_disease.toLowerCase().includes(s.toLowerCase())),
+      );
       ensureNode({
         id: disId,
         kind: "disease",
         label: t.top_disease.length > 26 ? `${t.top_disease.slice(0, 25)}…` : t.top_disease,
         subtitle: t.top_disease,
+        ontologyId: dOnt?.id,
+        ontologyMeta: dOnt ? `is_a ${dOnt.parentClass}` : undefined,
       });
       addEdge(geneId, disId, "associated_with");
     }
@@ -268,6 +289,7 @@ function layoutGraph(
 export function KnowledgeGraph({
   targets,
   cdxList,
+  ontology,
   names,
   shortNames,
   scopeArea,
@@ -277,6 +299,7 @@ export function KnowledgeGraph({
 }: {
   targets: BioTargetRow[];
   cdxList: CdxReadinessRow[];
+  ontology?: OntologyRegistryPayload;
   names: Record<string, string>;
   shortNames: Record<string, string>;
   scopeArea: string;
@@ -288,23 +311,35 @@ export function KnowledgeGraph({
   const [showPathways, setShowPathways] = useState(true);
   const [showDrugs, setShowDrugs] = useState(true);
   const [showDiseases, setShowDiseases] = useState(true);
+  const [specimenClass, setSpecimenClass] = useState<string>("All");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
+  const areaClassMap = useMemo(
+    () => new Map((ontology?.areas ?? []).map((a) => [a.area_id, a.specimen_class])),
+    [ontology],
+  );
+  const specimenClasses = useMemo(
+    () => ["All", ...Array.from(new Set((ontology?.areas ?? []).map((a) => a.specimen_class)))],
+    [ontology],
+  );
+
   const filteredTargets = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return targets;
-    return targets.filter(
-      (t) =>
+    return targets.filter((t) => {
+      if (specimenClass !== "All" && areaClassMap.get(t.area_id) !== specimenClass) return false;
+      if (!q) return true;
+      return (
         t.gene_symbol.toLowerCase().includes(q) ||
         t.top_pathway.toLowerCase().includes(q) ||
         t.top_disease.toLowerCase().includes(q) ||
         t.approved_drugs.toLowerCase().includes(q) ||
         t.clinical_drugs.toLowerCase().includes(q) ||
-        (names[t.area_id] ?? "").toLowerCase().includes(q),
-    );
-  }, [targets, search, names]);
+        (names[t.area_id] ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [targets, search, names, specimenClass, areaClassMap]);
 
   const { nodes, edges, allTriples } = useMemo(
     () =>
@@ -312,9 +347,10 @@ export function KnowledgeGraph({
         showPathways,
         showDrugs,
         showDiseases,
-        maxTargets: scopeArea === "All areas" && !search.trim() ? 18 : 30,
+        maxTargets: scopeArea === "All areas" && !search.trim() && specimenClass === "All" ? 18 : 30,
+        ontology,
       }),
-    [filteredTargets, cdxList, names, shortNames, showPathways, showDrugs, showDiseases, scopeArea, search],
+    [filteredTargets, cdxList, names, shortNames, showPathways, showDrugs, showDiseases, scopeArea, search, specimenClass, ontology],
   );
 
   const W = 1080;
@@ -352,6 +388,22 @@ export function KnowledgeGraph({
     a.download = "biomarker_knowledge_graph_triples.csv";
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadJsonLd = async () => {
+    try {
+      const res = await fetch("/api/ontology/jsonld");
+      const doc = await res.json();
+      const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/ld+json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "biomarker_radar_ontology.jsonld";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // silent fallback
+    }
   };
 
   return (
@@ -411,8 +463,32 @@ export function KnowledgeGraph({
           <button type="button" className="st-btn sm" onClick={downloadTriples}>
             Export Triples (.csv)
           </button>
+          <button type="button" className="st-btn sm" onClick={() => void downloadJsonLd()}>
+            Export JSON-LD
+          </button>
         </div>
       </div>
+
+      {specimenClasses.length > 1 && (
+        <div className="chip-list" style={{ marginBottom: "0.65rem" }} aria-label="Filter graph by ontology specimen class">
+          <span className="st-caption" style={{ margin: 0, alignSelf: "center" }}>
+            Ontology specimen class:
+          </span>
+          {specimenClasses.map((sc) => (
+            <button
+              key={sc}
+              type="button"
+              className={`chip-btn ${specimenClass === sc ? "selected" : ""}`}
+              onClick={() => {
+                setSpecimenClass(sc);
+                setSelectedId(null);
+              }}
+            >
+              {sc}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="kg-legend">
         {(["area", "gene", "pathway", "drug", "disease"] as KgNodeKind[]).map((k) => (
@@ -530,6 +606,19 @@ export function KnowledgeGraph({
             </div>
 
             <h4 style={{ marginTop: "0.65rem", marginBottom: "0.25rem" }}>{selectedNode.subtitle ?? selectedNode.label}</h4>
+
+            {selectedNode.ontologyId && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem", marginBottom: "0.45rem" }}>
+                <div>
+                  <span className="cou-badge">{selectedNode.ontologyId}</span>
+                </div>
+                {selectedNode.ontologyMeta && (
+                  <div className="st-caption" style={{ margin: 0 }}>
+                    {selectedNode.ontologyMeta}
+                  </div>
+                )}
+              </div>
+            )}
 
             {selectedNode.cdxTier && (
               <div className="st-caption" style={{ marginTop: 0 }}>

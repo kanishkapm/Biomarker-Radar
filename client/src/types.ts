@@ -167,6 +167,24 @@ export interface DocRoleRow {
   entities: string;
 }
 
+export interface ValidityScoreRow {
+  area_id: string;
+  name: string;
+  primary_cou: string;
+  specimen: string;
+  assay: string;
+  cdx_tier: string;
+  pma_hits: number;
+  anchor_genes: string[];
+  disease_association: number;
+  clinical_outcomes: number;
+  assay_verification: number;
+  multi_source_breadth: number;
+  validity_score: number;
+  qualification_stage: string;
+  distinct_roles: number;
+}
+
 export interface RadarData {
   counts: CountRow[];
   scores: AreaScoreRow[];
@@ -186,14 +204,77 @@ export interface RadarData {
   derisk_disease: DeriskDiseaseRow[];
   cdx_readiness: CdxReadinessRow[];
   doc_roles: DocRoleRow[];
+  validity_scores: ValidityScoreRow[];
   meta: Record<string, string>;
   syncing?: boolean;
   refreshing?: boolean;
 }
 
+export interface OntologyConcept {
+  id: string;
+  uri: string;
+  ontology: string;
+  label: string;
+  parentClass: string;
+  synonyms: string[];
+  crossRefs: string[];
+  areaIds: string[];
+}
+
+export interface AreaOntologyMeta {
+  area_id: string;
+  name: string;
+  ncit_id: string;
+  efo_id: string;
+  best_category: string;
+  specimen_id: string;
+  specimen_class: string;
+  assay_id: string;
+  parent_domain: string;
+  primary_cou: string;
+  specimen: string;
+  assay: string;
+  synonyms: string[];
+}
+
+export interface GeneOntologyMeta {
+  symbol: string;
+  hgnc_id: string;
+  ensembl_id: string;
+  uniprot_id: string;
+  go_process: string;
+  go_id: string;
+}
+
+export interface CouOntologyMeta {
+  name: string;
+  best_id: string;
+  uri: string;
+  definition: string;
+}
+
+export interface OntologyRegistryPayload {
+  diseases: OntologyConcept[];
+  genes: GeneOntologyMeta[];
+  areas: AreaOntologyMeta[];
+  cou: CouOntologyMeta[];
+}
+
 export interface RadarConfig {
   AREAS: Record<string, { name: string; ct: string; pm: string }>;
-  AREA_BIO: Record<string, { genes: string[]; cdx_tier: string; cdx_query: string; cdx_note: string; entities: string[] }>;
+  AREA_BIO: Record<
+    string,
+    {
+      genes: string[];
+      cdx_tier: string;
+      cdx_query: string;
+      cdx_note: string;
+      entities: string[];
+      primary_cou?: string;
+      specimen?: string;
+      assay?: string;
+    }
+  >;
   SECONDARY: string[];
   THEMES: Record<string, string[]>;
   DISEASES: string[];
@@ -208,6 +289,7 @@ export interface RadarConfig {
   MOMENTUM_W: Record<string, number>;
   MATURITY_W: Record<string, number>;
   POTENTIAL_W: Record<string, number>;
+  ONTOLOGY?: OntologyRegistryPayload;
 }
 
 export interface TaScoreRow {
@@ -244,6 +326,7 @@ export interface ChatMessage {
   content: string;
   mode?: string;
   detectedArea?: string;
+  ontologyTerms?: string[];
   followups?: string[];
   sources?: ChatSource[];
 }
@@ -263,6 +346,11 @@ export interface StrategyBrief {
   entities: string[];
   cdx_tier: string;
   cdx_note: string;
+  primary_cou?: string;
+  specimen?: string;
+  assay?: string;
+  validity_score?: number | null;
+  qualification_stage?: string | null;
   derisk: DeriskDiseaseRow | null;
   whitespace: WhitespaceScoreRow | null;
   top_countries: Array<{ country: string; trials: number }>;

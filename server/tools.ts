@@ -11,6 +11,7 @@ import {
 import { generateSeedDataset, type RadarDataset } from "./dataSeed.ts";
 import { runCellGemmaPrototype, type CellGemmaRequest } from "./cellgemma.ts";
 import { answerQuestion, BM25 } from "./rag.ts";
+import { computeValidityScores } from "./validity.ts";
 
 class RadarStore {
   dataset: RadarDataset;
@@ -87,6 +88,7 @@ class RadarStore {
     if (!prof) return { error: `unknown area_id ${areaId}` };
     const targets = this.dataset.bio_targets.filter((t) => t.area_id === areaId);
     const cdxInfo = this.dataset.cdx_readiness.find((c) => c.area_id === areaId);
+    const valInfo = this.dataset.validity_scores.find((v) => v.area_id === areaId) ?? null;
     const deriskInfo =
       this.dataset.derisk_disease.find((d) => d.disease.toLowerCase().includes(disease.toLowerCase())) ?? null;
     const wsInfo =
@@ -99,7 +101,10 @@ class RadarStore {
       .slice(0, 4)
       .map((t) => `${t.gene_symbol} (OT ${t.ot_score.toFixed(2)}, ${t.max_drug_stage})`)
       .join(", ");
-    const eligClause = `Inclusion: Confirmed ${disease}; central/CLIA biomarker assessment for ${
+    const specimenSpec = meta?.specimen ?? valInfo?.specimen ?? "Plasma / Tissue";
+    const assaySpec = meta?.assay ?? valInfo?.assay ?? "CLIA / NGS";
+    const couSpec = meta?.primary_cou ?? valInfo?.primary_cou ?? "Predictive / Stratification";
+    const eligClause = `Inclusion (${couSpec}): Confirmed ${disease}; validated ${assaySpec} assessment on ${specimenSpec} for ${
       entities.slice(0, 3).join(", ") || prof.name
     } prior to ${phase} enrollment; stratification aligned to ${modality} mechanism.`;
 
@@ -118,6 +123,11 @@ class RadarStore {
       entities,
       cdx_tier: cdxInfo?.cdx_tier ?? "Exploratory",
       cdx_note: cdxInfo?.cdx_note ?? "",
+      primary_cou: couSpec,
+      specimen: specimenSpec,
+      assay: assaySpec,
+      validity_score: valInfo?.validity_score ?? null,
+      qualification_stage: valInfo?.qualification_stage ?? null,
       derisk: deriskInfo,
       whitespace: wsInfo,
       top_countries: topCountries,
@@ -143,6 +153,13 @@ class RadarStore {
       if (dr.some((r) => r.stratified_completed + r.unstratified_completed > 0)) this.dataset.derisk_disease = dr;
       if (pt.some((r) => r.trials > 0)) this.dataset.pipeline_terminated = pt;
       this.dataset.doc_roles = classifyDocsRoles(this.dataset.docs);
+      this.dataset.validity_scores = computeValidityScores(
+        this.dataset.scores,
+        this.dataset.bio_targets,
+        this.dataset.cdx_readiness,
+        this.dataset.preprints,
+        this.dataset.doc_roles,
+      );
       const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
       this.dataset.meta.last_bio_sync = stamp;
       return {

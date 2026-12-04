@@ -17,6 +17,7 @@ import {
   WS_TO,
 } from "./server/config.ts";
 import { MATURITY_W, MOMENTUM_W, POTENTIAL_W } from "./server/model.ts";
+import { buildOntologyJsonLd, buildOntologyRegistryPayload, lookupOntologyTerm } from "./server/ontology.ts";
 import { store } from "./server/tools.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -59,8 +60,25 @@ async function startServer() {
         MOMENTUM_W,
         MATURITY_W,
         POTENTIAL_W,
+        ONTOLOGY: buildOntologyRegistryPayload(),
       },
     });
+  });
+
+  app.get("/api/ontology/lookup", async (req, res) => {
+    const q = String(req.query.q || "").trim();
+    if (!q) {
+      res.status(400).json({ error: "q is required" });
+      return;
+    }
+    const result = await lookupOntologyTerm(q);
+    res.json(result);
+  });
+
+  app.get("/api/ontology/jsonld", (_req, res) => {
+    const names = Object.fromEntries(Object.entries(AREAS).map(([k, v]) => [k, v.name]));
+    const doc = buildOntologyJsonLd(store.dataset.bio_targets, store.dataset.cdx_readiness, names);
+    res.json(doc);
   });
 
   app.get("/api/tools/areas", (_req, res) => {
