@@ -1,5 +1,7 @@
 # Deploy Biomarker Radar to Streamlit Community Cloud (Python)
 
+**Live app:** https://biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app/
+
 This repository includes a **100% Python Streamlit edition** styled with the same **dark bioluminescent UI**, hexagonal-glow hero, collision-free QuadrantChart, glass tables/badges, and interactive 5-layer SVG Knowledge Graph as the web app.
 
 ## Files used by Streamlit

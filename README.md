@@ -15,7 +15,7 @@
 | Edition | Link | Stack |
 |---|---|---|
 | **Streamlit Cloud (Python)** | [biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app](https://biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app/) | `streamlit_app.py`, `streamlit_theme.py`, `radar_engine.py` |
-| **Google AI Studio (TypeScript)** | [Open AI Studio App](https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app) | React 19, Express 5, Vite, Plotly.js |
+| **Google AI Studio (TypeScript)** | [ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app](https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app) | React 19, Express 5, Vite, Plotly.js |
 
 > **Tip:** To run the **Python / Streamlit** edition locally:
 > ```bash
