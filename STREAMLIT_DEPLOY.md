@@ -1,9 +1,12 @@
 # Deploy Biomarker Radar to Streamlit Community Cloud (Python)
 
-This repository now includes a **100% Python Streamlit edition** so you do **not** need to touch TypeScript to run or deploy it.
+This repository includes a **100% Python Streamlit edition** styled with the same **dark bioluminescent UI**, hexagonal-glow hero, collision-free QuadrantChart, glass tables/badges, and interactive 5-layer SVG Knowledge Graph as the web app.
 
 ## Files used by Streamlit
-- `streamlit_app.py` — main dashboard (all 11 views, Knowledge Graph, Ontology Explorer, Q&A, Strategy Copilot, CellGemma Lab)
+Push these files to your GitHub repo:
+- `.streamlit/config.toml` — exact dark bioluminescent theme config (`#04080F` / `#070E19` / `#1FB5C9`)
+- `streamlit_app.py` — main dashboard (all 11 views, matching top navigation, KPI cards, charts, Ontology OLS4 Explorer, Q&A, Strategy Copilot, CellGemma Lab)
+- `streamlit_theme.py` — CSS theme, HTML tables/badges, collision-free QuadrantChart, and interactive SVG Knowledge Graph
 - `radar_engine.py` — pure Python scoring, ontology expansion, live API lookups, and Q&A engine
 - `streamlit_data.json` — baseline dataset snapshot exported from Biomarker Radar (359 KB)
 - `requirements.txt` — Python packages (`streamlit`, `pandas`, `numpy`, `plotly`, `requests`)
@@ -15,14 +18,14 @@ streamlit run streamlit_app.py
 ```
 
 ## Push to GitHub & deploy free on Streamlit Cloud (3 minutes)
-1. Push these files to your GitHub repo (`streamlit_app.py`, `radar_engine.py`, `streamlit_data.json`, `requirements.txt`).
+1. Push the files above (including the `.streamlit/` folder) to your GitHub repo.
 2. Go to [share.streamlit.io](https://share.streamlit.io) and sign in with GitHub.
 3. Click **Create app** → pick your repository and branch (`main`).
 4. Set **Main file path** to:
    ```
    streamlit_app.py
    ```
-5. Click **Deploy!** (Streamlit installs `requirements.txt` automatically in ~30–60 seconds.)
+5. Click **Deploy!** (Streamlit installs `requirements.txt` automatically in ~30–60 seconds and gives you a permanent public URL with no AI Studio cookies required.)
 
 ### Optional: Enable Gemini AI answers in Chat
 By default, **Ask the Radar** works with **zero API keys** using built-in BM25 retrieval + ontology expansion.

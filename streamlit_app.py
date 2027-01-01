@@ -1,4 +1,4 @@
-"""Biomarker Radar — Standalone Python Streamlit Dashboard.
+"""Biomarker Radar — Standalone Python Streamlit Dashboard (matching Web UI).
 
 Run locally:
     pip install -r requirements.txt
@@ -10,6 +10,7 @@ to this file (streamlit_app.py) in your GitHub repository.
 
 from __future__ import annotations
 
+import html
 import json
 import os
 from typing import Any, Dict, List
@@ -34,52 +35,31 @@ from radar_engine import (
     rescore_areas,
     run_cellgemma_baseline,
 )
+from streamlit_theme import (
+    build_quadrant_figure,
+    build_ta_leadership_figure,
+    inject_theme,
+    render_brand_header,
+    render_callout,
+    render_hero,
+    render_html_table,
+    render_knowledge_graph_svg,
+    render_metrics_grid,
+    render_progress_html,
+    render_scrollcue,
+    render_stage_badge_html,
+    render_tag_html,
+    style_plotly,
+)
 
 st.set_page_config(
     page_title="Biomarker Radar",
-    page_icon="🎯",
+    page_icon="◎",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
-# Subtle dark-bioluminescent polish matching the web app
-st.markdown(
-    """
-    <style>
-      .radar-hero {
-        border: 1px solid rgba(120, 200, 220, 0.2);
-        border-radius: 18px;
-        padding: 1.8rem 2rem;
-        margin-bottom: 1.2rem;
-        background: radial-gradient(circle at 50% 0%, rgba(31,181,201,0.18), rgba(7,14,25,0.92) 70%);
-      }
-      .radar-eyebrow {
-        color: #7FD6E3;
-        font-size: 0.78rem;
-        font-weight: 700;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-      }
-      .radar-sub {
-        color: #C9D6E2;
-        font-size: 1rem;
-        margin-top: 0.4rem;
-      }
-      .cou-pill {
-        display: inline-block;
-        padding: 0.15rem 0.55rem;
-        margin: 0.15rem 0.25rem 0.15rem 0;
-        border-radius: 999px;
-        border: 1px solid rgba(31,181,201,0.45);
-        background: rgba(31,181,201,0.14);
-        color: #9EEAF4;
-        font-size: 0.78rem;
-        font-weight: 600;
-      }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+inject_theme()
 
 
 @st.cache_data(show_spinner=False)
@@ -95,6 +75,8 @@ if "ols_result" not in st.session_state:
     st.session_state.ols_result = None
 if "cg_result" not in st.session_state:
     st.session_state.cg_result = None
+if "nav_page" not in st.session_state:
+    st.session_state.nav_page = "Home"
 
 data_raw, config = get_base_snapshot()
 data = dict(data_raw)
@@ -125,16 +107,18 @@ NAV_PAGES = [
     "Chat",
 ]
 
+
+def _go(target: str) -> None:
+    st.session_state.nav_page = target
+    st.session_state.top_nav_radio = target
+
+
 # ---------------------------------------------------------------------------
-# Sidebar: Navigation, Scope, Live Scoring Weights, Live Refresh
+# Collapsible Sidebar: Scope, Live Scoring Weights, Live Refresh
 # ---------------------------------------------------------------------------
 with st.sidebar:
-    st.title("🎯 Biomarker Radar")
-    st.caption("Open-data biomarker intelligence (Python / Streamlit edition)")
-
-    page = st.radio("Navigate", NAV_PAGES, index=0)
-    st.divider()
-
+    st.markdown("### ◎ Controls & Weights")
+    st.caption("Adjust model assumptions live — every chart and ranking recomputes instantly.")
     include_all = st.checkbox("Include 2 overlapping areas (17 instead of 15)", value=False)
 
     with st.expander("Scoring weights (live)", expanded=False):
@@ -163,7 +147,23 @@ with st.sidebar:
             else:
                 st.warning("Could not reach ClinicalTrials.gov right now; keeping baseline counts.")
 
-# Filter scope & rescore instantly
+# ---------------------------------------------------------------------------
+# Brand header + sleek horizontal top navigation bar (matches web app)
+# ---------------------------------------------------------------------------
+render_brand_header()
+st.markdown('<div class="br-topnav">', unsafe_allow_html=True)
+page = st.radio(
+    "Top navigation",
+    NAV_PAGES,
+    index=NAV_PAGES.index(st.session_state.nav_page) if st.session_state.nav_page in NAV_PAGES else 0,
+    horizontal=True,
+    label_visibility="collapsed",
+    key="top_nav_radio",
+)
+st.markdown("</div>", unsafe_allow_html=True)
+st.session_state.nav_page = page
+
+# Filter scope & rescore instantaneously
 base_scores = data["scores"] if include_all else [s for s in data["scores"] if s["area_id"] not in SECONDARY]
 scores = rescore_areas(base_scores, mw, xw, pw)
 names = {s["area_id"]: s["name"] for s in scores}
@@ -173,195 +173,131 @@ tas = compute_therapeutic_scores(scores, data["ta_grid"])
 themes = compute_theme_scores(scores, THEMES)
 
 
-def _plotly_dark(fig: go.Figure, height: int = 440) -> go.Figure:
-    fig.update_layout(
-        template="plotly_dark",
-        height=height,
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(255,255,255,0.02)",
-        margin=dict(l=40, r=20, t=45, b=40),
-    )
-    return fig
-
-
-def _build_knowledge_graph_fig(area_filter: str, specimen_filter: str) -> go.Figure:
-    area_ont_map = {a["area_id"]: a for a in ONTOLOGY.get("areas", [])}
-    bt_rows = [b for b in data["bio_targets"] if b["area_id"] in keep]
-    if area_filter != "All areas":
-        bt_rows = [b for b in bt_rows if names.get(b["area_id"]) == area_filter]
-    if specimen_filter != "All":
-        bt_rows = [
-            b
-            for b in bt_rows
-            if area_ont_map.get(b["area_id"], {}).get("specimen_class") == specimen_filter
-        ]
-    bt_rows = bt_rows[:35]
-
-    areas = sorted({b["area_id"] for b in bt_rows})
-    genes = sorted({b["gene_symbol"] for b in bt_rows})
-    pathways = sorted({b["top_pathway"] for b in bt_rows if b.get("top_pathway")})[:18]
-    drugs = sorted(
-        {
-            (b["approved_drugs"].split(",")[0].strip() if b["approved_drugs"] != "None" else b["clinical_drugs"].split(",")[0].strip())
-            for b in bt_rows
-            if b["approved_drugs"] != "None" or b["clinical_drugs"] != "None"
-        }
-    )[:18]
-    diseases = sorted({b["top_disease"] for b in bt_rows if b.get("top_disease")})[:14]
-
-    def _y_pos(items: List[str]) -> Dict[str, float]:
-        if not items:
-            return {}
-        return {item: float(i) / max(len(items) - 1, 1) for i, item in enumerate(items)}
-
-    pos: Dict[str, tuple[float, float]] = {}
-    for k, y in _y_pos(areas).items():
-        pos[f"A:{k}"] = (0.0, y)
-    for k, y in _y_pos(genes).items():
-        pos[f"G:{k}"] = (1.0, y)
-    for k, y in _y_pos(pathways).items():
-        pos[f"P:{k}"] = (2.0, y)
-    for k, y in _y_pos(drugs).items():
-        pos[f"R:{k}"] = (3.0, y)
-    for k, y in _y_pos(diseases).items():
-        pos[f"D:{k}"] = (4.0, y)
-
-    edge_x: List[Any] = []
-    edge_y: List[Any] = []
-    for b in bt_rows:
-        a_key = f"A:{b['area_id']}"
-        g_key = f"G:{b['gene_symbol']}"
-        p_key = f"P:{b.get('top_pathway', '')}"
-        d_raw = b["approved_drugs"].split(",")[0].strip() if b["approved_drugs"] != "None" else b["clinical_drugs"].split(",")[0].strip()
-        r_key = f"R:{d_raw}"
-        dis_key = f"D:{b.get('top_disease', '')}"
-        for u, v in [(a_key, g_key), (g_key, p_key), (p_key, r_key), (r_key, dis_key)]:
-            if u in pos and v in pos:
-                edge_x.extend([pos[u][0], pos[v][0], None])
-                edge_y.extend([pos[u][1], pos[v][1], None])
-
-    fig = go.Figure()
-    fig.add_trace(
-        go.Scatter(
-            x=edge_x,
-            y=edge_y,
-            mode="lines",
-            line=dict(color="rgba(127, 214, 227, 0.25)", width=1),
-            hoverinfo="none",
-            showlegend=False,
-        )
-    )
-
-    layers = [
-        ("Biomarker Area", areas, "A:", "#1FB5C9", lambda k: SHORT.get(k, k)),
-        ("Target Gene", genes, "G:", "#F59E0B", lambda k: k),
-        ("Reactome Pathway", pathways, "P:", "#A78BFA", lambda k: k[:26]),
-        ("Drug / Agent", drugs, "R:", "#22C55E", lambda k: k[:24]),
-        ("Disease", diseases, "D:", "#F97316", lambda k: k[:24]),
-    ]
-    for label, items, prefix, color, fmt in layers:
-        xs = [pos[f"{prefix}{k}"][0] for k in items if f"{prefix}{k}" in pos]
-        ys = [pos[f"{prefix}{k}"][1] for k in items if f"{prefix}{k}" in pos]
-        texts = [fmt(k) for k in items if f"{prefix}{k}" in pos]
-        fig.add_trace(
-            go.Scatter(
-                x=xs,
-                y=ys,
-                mode="markers+text",
-                name=label,
-                text=texts,
-                textposition="top center",
-                textfont=dict(size=10, color="#DCE8F2"),
-                marker=dict(size=11, color=color, line=dict(color="#070E19", width=1)),
-                hovertemplate="%{text}<extra>" + label + "</extra>",
-            )
-        )
-
-    fig.update_xaxes(
-        tickvals=[0, 1, 2, 3, 4],
-        ticktext=["Area", "Gene", "Pathway", "Drug", "Disease"],
-        showgrid=False,
-        zeroline=False,
-    )
-    fig.update_yaxes(visible=False, showgrid=False, zeroline=False)
-    return _plotly_dark(fig, height=520)
-
-
 # ---------------------------------------------------------------------------
 # Pages
 # ---------------------------------------------------------------------------
 
 if page == "Home":
-    st.markdown(
-        f"""
-        <div class="radar-hero">
-          <div class="radar-eyebrow">OPEN DATA · CLINICALTRIALS.GOV + PUBMED · PYTHON EDITION</div>
-          <h1 style="margin:0.35rem 0 0.2rem;">Where is biomarker innovation moving?</h1>
-          <div class="radar-sub">
-            {len(scores)} emerging clinical biomarker areas scored on momentum, maturity, and innovation potential —
-            with 5-layer ontology graphs, 2030 forecasts, Strategy Copilot briefs, and CellGemma baselines.
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    render_hero(len(scores))
+
+    c_l, c1, c2, c3, c4, c_r = st.columns([1.2, 1.4, 1.15, 1.2, 1.15, 1.2])
+    c1.button("Explore the rankings →", type="primary", use_container_width=True, on_click=_go, args=("Rankings",))
+    c2.button("Targets & Bio", use_container_width=True, on_click=_go, args=("Targets & Bio",))
+    c3.button("CellGemma Lab", use_container_width=True, on_click=_go, args=("Chat",))
+    c4.button("Ask the Radar", use_container_width=True, on_click=_go, args=("Chat",))
+
+    render_scrollcue()
 
     trials_total = sum(c["value"] for c in data["counts"] if c["area_id"] in keep and c["metric"] == "trials_total")
     papers_total = sum(c["value"] for c in data["counts"] if c["area_id"] in keep and c["metric"] == "pubs")
     docs_count = sum(1 for d in data["docs"] if d["area_id"] in keep)
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Biomarker areas", len(scores))
-    c2.metric("Trials analysed", f"{trials_total:,}")
-    c3.metric("Papers counted", f"{papers_total:,}")
-    c4.metric("Evidence records", docs_count)
+    render_metrics_grid(
+        [
+            ("Biomarker areas", str(len(scores))),
+            ("Trials analysed", f"{trials_total:,}"),
+            ("Papers counted", f"{papers_total:,}"),
+            ("Evidence records indexed", f"{docs_count:,}"),
+        ],
+        cols=4,
+    )
+
+    updates = [u for u in data.get("updates", []) if u["area_id"] in keep]
+    if updates:
+        latest_ts = max(u["ts"] for u in updates)
+        latest_count = sum(1 for u in updates if u["ts"] == latest_ts)
+        render_callout(
+            f"🆕 Last update ({html.escape(latest_ts)}): {latest_count} new papers/trials added to the evidence base. "
+            f"Ask the chatbot “What is new since the last update?”",
+            kind="success",
+        )
 
     emerging = sorted([s for s in scores if s["label"] == "Emerging"], key=lambda s: -s["momentum"])
     top_pot = sorted(scores, key=lambda s: -s["potential"])[:3]
-    top_cand = max([w for w in data["whitespace_scores"] if w["area_id"] in keep and w["candidate"]], key=lambda w: w["gap"], default=None)
+    top_cand = max(
+        [w for w in data["whitespace_scores"] if w["area_id"] in keep and w["candidate"]],
+        key=lambda w: w["gap"],
+        default=None,
+    )
+    country_totals: Dict[str, int] = {}
+    for r in data["countries"]:
+        if r["area_id"] in keep:
+            country_totals[r["country"]] = country_totals.get(r["country"], 0) + int(r["trials"])
+    top_countries = sorted(country_totals.items(), key=lambda kv: -kv[1])[:3]
 
     st.subheader("Headline findings")
+    bullets: List[str] = []
     if emerging:
-        st.markdown(f"- **Emerging now:** {', '.join(e['name'] for e in emerging[:4])}.")
-    st.markdown(f"- **Highest innovation potential:** {', '.join(p['name'] for p in top_pot)}.")
+        bullets.append(f"<li><strong>Emerging now:</strong> {html.escape(', '.join(e['name'] for e in emerging[:4]))}.</li>")
+    bullets.append(
+        f"<li><strong>Highest potential to drive innovation:</strong> {html.escape(', '.join(p['name'] for p in top_pot))}.</li>"
+    )
     if tas:
         fastest = max(tas, key=lambda t: t["growth"])
-        st.markdown(
-            f"- **Leading therapeutic areas:** {', '.join(t['ta'] for t in tas[:3])} (fastest growing: **{fastest['ta']}**)."
+        bullets.append(
+            f"<li><strong>Therapeutic areas likely to lead:</strong> "
+            f"{html.escape(', '.join(t['ta'] for t in tas[:3]))} (of {len(tas)} tracked); "
+            f"fastest growing: <strong>{html.escape(fastest['ta'])}</strong>.</li>"
         )
     if top_cand:
-        st.markdown(
-            f"- **Largest research-vs-trials gap:** {names.get(top_cand['area_id'], top_cand['area_id'])} in "
-            f"{top_cand['disease']} ({top_cand['pubs']} papers vs {top_cand['trials']} trials)."
+        bullets.append(
+            f"<li><strong>Largest literature-over-trials gap:</strong> "
+            f"{html.escape(names.get(top_cand['area_id'], top_cand['area_id']))} in "
+            f"{html.escape(top_cand['disease'])} ({top_cand['pubs']} papers vs {top_cand['trials']} trials, "
+            f"{WS_FROM}–{WS_TO}).</li>"
         )
+    if top_countries:
+        ct_str = ", ".join(f"{c} ({n:,})" for c, n in top_countries)
+        bullets.append(f"<li><strong>Most active countries (trial locations):</strong> {html.escape(ct_str)}.</li>")
+    st.markdown(f'<ul class="br-bullets">{"".join(bullets)}</ul>', unsafe_allow_html=True)
 
     st.subheader("Momentum versus maturity")
-    df_s = pd.DataFrame(scores)
-    fig_q = px.scatter(
-        df_s,
-        x="maturity",
-        y="momentum",
-        size="trials_last5",
-        color="label",
-        text=df_s["area_id"].map(lambda x: SHORT.get(x, x)),
-        color_discrete_map=COL,
-        hover_data=["name", "trials_last5", "pubs_last5", "forecast_2030"],
+    st.plotly_chart(build_quadrant_figure(scores, SHORT, COL), use_container_width=True, config={"displayModeBar": False})
+    st.markdown(
+        '<div class="br-caption">Bubble size = trials in the last 5 years. Hover a bubble for details.</div>',
+        unsafe_allow_html=True,
     )
-    fig_q.add_hline(y=50, line_dash="dash", line_color="rgba(255,255,255,0.25)")
-    fig_q.add_vline(x=50, line_dash="dash", line_color="rgba(255,255,255,0.25)")
-    fig_q.update_traces(textposition="top center")
-    st.plotly_chart(_plotly_dark(fig_q, height=480), use_container_width=True)
 
-    st.subheader("Themes overview")
-    df_th = pd.DataFrame(themes)
-    df_th["top_area"] = df_th["top_area"].map(lambda x: names.get(x, x))
-    st.dataframe(df_th, use_container_width=True, hide_index=True)
+    if tas:
+        st.subheader("Which therapeutic areas will lead biomarker innovation?")
+        st.plotly_chart(build_ta_leadership_figure(tas), use_container_width=True, config={"displayModeBar": False})
+        st.markdown(
+            '<div class="br-caption">Leadership score = momentum-weighted trial exposure 40% · growth vs the previous '
+            '5 years 40% · breadth across biomarker areas 20%. Open <strong>Therapy areas</strong> for details.</div>',
+            unsafe_allow_html=True,
+        )
+
+    st.subheader("Themes from the problem statement")
+    render_html_table(
+        ["Theme", "Areas", "Avg momentum", "Avg potential", "Trials (5y)", "Lead area"],
+        [
+            [
+                html.escape(t["theme"]),
+                str(t["areas"]),
+                f"{t['momentum']:.1f}",
+                f"{t['potential']:.1f}",
+                f"{int(t['trials_last5']):,}",
+                html.escape(names.get(t["top_area"], t["top_area"])),
+            ]
+            for t in themes
+        ],
+    )
 
 elif page == "Insights":
     st.header("Key insights")
     top_mom = sorted(scores, key=lambda s: -s["momentum"])[:3]
     top_2030 = sorted(scores, key=lambda s: -s["forecast_2030"])[:3]
     top_ind = sorted(scores, key=lambda s: -s["industry_share"])[:3]
+
+    render_metrics_grid(
+        [
+            ("Top momentum leader", f"{top_mom[0]['name']} ({top_mom[0]['momentum']:.0f})" if top_mom else "—"),
+            ("Top 2030 forecast", f"{top_2030[0]['name']} (~{top_2030[0]['forecast_2030']:.0f}/yr)" if top_2030 else "—"),
+            ("Leading therapy area", f"{tas[0]['ta']} ({tas[0]['score']:.0f}/100)" if tas else "—"),
+            ("Backtest win rate", str(data["meta"].get("bt_win_rate", "?"))),
+        ],
+        cols=4,
+    )
 
     mom_summary = ", ".join(f"{s['name']} ({s['momentum']:.0f})" for s in top_mom)
     fc_summary = ", ".join(f"{s['name']} (~{s['forecast_2030']:.0f}/yr)" for s in top_2030)
@@ -378,6 +314,11 @@ elif page == "Insights":
             f"- **Backtest win rate vs naive baseline:** {data['meta'].get('bt_win_rate', '?')}",
         ]
     )
+    render_callout(
+        f"<strong>Executive Brief:</strong> Momentum is led by {html.escape(mom_summary)}. "
+        f"By 2030, trial volume projections point to {html.escape(fc_summary)}.",
+        kind="info",
+    )
     st.markdown(summary_md)
     st.download_button(
         "Download insights (Markdown)",
@@ -388,34 +329,38 @@ elif page == "Insights":
 
 elif page == "Rankings":
     st.header("Biomarker area rankings")
-    st.caption("Move the scoring weight sliders in the sidebar to recompute all ranks instantaneously.")
-    df_r = pd.DataFrame(sorted(scores, key=lambda s: s["rank"]))
+    st.markdown(
+        '<div class="br-caption">Open the left sidebar to adjust scoring weight sliders and recompute all ranks live.</div>',
+        unsafe_allow_html=True,
+    )
+    sorted_scores = sorted(scores, key=lambda s: s["rank"])
+    render_html_table(
+        ["#", "Biomarker area", "Stage", "Momentum", "Maturity", "Potential", "Trials (5y)", "Papers (5y)", "CDx tier", "2030 / yr"],
+        [
+            [
+                str(s["rank"]),
+                f"<strong>{html.escape(s['name'])}</strong>",
+                render_tag_html(s["label"], COL),
+                render_progress_html(s["momentum"], 100.0, f"{s['momentum']:.0f}"),
+                render_progress_html(s["maturity"], 100.0, f"{s['maturity']:.0f}"),
+                f"{s['potential']:.0f}",
+                f"{int(s['trials_last5']):,}",
+                f"{int(s['pubs_last5']):,}",
+                html.escape(cdx_map.get(s["area_id"], "Exploratory")),
+                f"~{s['forecast_2030']:.0f}",
+            ]
+            for s in sorted_scores
+        ],
+    )
+    df_r = pd.DataFrame(sorted_scores)
     df_r["cdx_tier"] = df_r["area_id"].map(lambda x: cdx_map.get(x, "Exploratory"))
-    cols = [
-        "rank",
-        "name",
-        "label",
-        "momentum",
-        "maturity",
-        "potential",
-        "trials_last5",
-        "pubs_last5",
-        "evidence_signal",
-        "cdx_tier",
-        "forecast_2030",
-        "top5_freq",
+    csv_cols = [
+        "rank", "name", "label", "momentum", "maturity", "potential",
+        "trials_last5", "pubs_last5", "evidence_signal", "cdx_tier", "forecast_2030", "top5_freq",
     ]
-    show_df = df_r[cols].copy()
-    show_df["momentum"] = show_df["momentum"].round(1)
-    show_df["maturity"] = show_df["maturity"].round(1)
-    show_df["potential"] = show_df["potential"].round(1)
-    show_df["evidence_signal"] = (show_df["evidence_signal"] * 100).round(0)
-    show_df["forecast_2030"] = show_df["forecast_2030"].round(0)
-    show_df["top5_freq"] = (show_df["top5_freq"] * 100).round(0)
-    st.dataframe(show_df, use_container_width=True, hide_index=True)
     st.download_button(
         "Download rankings (CSV)",
-        data=show_df.to_csv(index=False),
+        data=df_r[csv_cols].to_csv(index=False),
         file_name="biomarker_radar_rankings.csv",
         mime="text/csv",
     )
@@ -433,8 +378,9 @@ elif page == "Compare":
     if sel_ids:
         score_map = {s["area_id"]: s for s in scores}
         axes = ["Momentum", "Maturity", "Potential", "Industry %", "Strong design %"]
+        palette = ["#1FB5C9", "#F3A712", "#A78BFA", "#21C372"]
         fig = go.Figure()
-        for aid in sel_ids:
+        for idx, aid in enumerate(sel_ids):
             s = score_map[aid]
             vals = [
                 s["momentum"],
@@ -444,35 +390,80 @@ elif page == "Compare":
                 s["evidence_signal"] * 100,
             ]
             fig.add_trace(
-                go.Scatterpolar(r=vals + [vals[0]], theta=axes + [axes[0]], fill="toself", name=SHORT.get(aid, aid))
+                go.Scatterpolar(
+                    r=vals + [vals[0]],
+                    theta=axes + [axes[0]],
+                    fill="toself",
+                    name=SHORT.get(aid, aid),
+                    line=dict(color=palette[idx % len(palette)], width=2),
+                )
             )
-        fig.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 100])))
-        st.plotly_chart(_plotly_dark(fig, height=440), use_container_width=True)
+        fig.update_layout(
+            polar=dict(
+                bgcolor="rgba(0,0,0,0)",
+                radialaxis=dict(visible=True, range=[0, 100], gridcolor="rgba(160,185,205,0.14)"),
+                angularaxis=dict(gridcolor="rgba(160,185,205,0.14)"),
+            )
+        )
+        st.plotly_chart(style_plotly(fig, height=450), use_container_width=True, config={"displayModeBar": False})
 
         df_c = pd.DataFrame(
             [c for c in data["counts"] if c["area_id"] in sel_ids and c["metric"] == "trials_total"]
         )
         df_c["area"] = df_c["area_id"].map(lambda x: SHORT.get(x, x))
-        fig_t = px.line(df_c, x="year", y="value", color="area", markers=True, title="Clinical trials per year")
-        st.plotly_chart(_plotly_dark(fig_t, height=380), use_container_width=True)
+        fig_t = px.line(
+            df_c,
+            x="year",
+            y="value",
+            color="area",
+            markers=True,
+            title="Clinical trials per year",
+            color_discrete_sequence=palette,
+        )
+        st.plotly_chart(style_plotly(fig_t, height=380), use_container_width=True, config={"displayModeBar": False})
 
 elif page == "Therapy areas":
     st.header("Therapeutic areas")
-    df_ta = pd.DataFrame(tas)
-    df_ta["growth_x"] = (df_ta["trials_now"] / df_ta["trials_prev"].clip(lower=1)).round(2)
-    df_ta["lead_area"] = df_ta["top_area"].map(lambda x: names.get(x, x))
-    st.dataframe(
-        df_ta[["rank", "ta", "score", "trials_now", "trials_prev", "growth_x", "pubs_now", "breadth", "lead_area"]],
-        use_container_width=True,
-        hide_index=True,
+    st.markdown(
+        '<div class="br-caption">Ranked by momentum-weighted trial exposure (40%), growth vs the previous 5 years (40%) '
+        'and breadth across biomarker areas (20%).</div>',
+        unsafe_allow_html=True,
+    )
+    render_html_table(
+        ["#", "Therapeutic area", "Leadership score", f"Trials {WS_FROM}–{WS_TO}", f"Trials {PREV_FROM}–{PREV_TO}", "Growth ×", "Papers", "Areas ≥20", "Lead biomarker area"],
+        [
+            [
+                str(r["rank"]),
+                f"<strong>{html.escape(r['ta'])}</strong>",
+                render_progress_html(r["score"], 100.0, f"{r['score']:.0f}"),
+                f"{int(r['trials_now']):,}",
+                f"{int(r['trials_prev']):,}",
+                f"{r['trials_now'] / max(r['trials_prev'], 1):.2f}",
+                f"{int(r['pubs_now']):,}",
+                str(r["breadth"]),
+                html.escape(names.get(r["top_area"], r["top_area"])),
+            ]
+            for r in tas
+        ],
     )
 
     grid_now = [g for g in data["ta_grid"] if g["win"] == "now" and g["area_id"] in keep]
     df_hm = pd.DataFrame(grid_now)
-    pivot = df_hm.pivot_table(index="area_id", columns="ta", values="trials", aggfunc="sum", fill_value=0)
-    pivot.index = [names.get(i, i) for i in pivot.index]
-    fig_hm = px.imshow(np.log1p(pivot), aspect="auto", color_continuous_scale="YlOrRd", title="log(1 + trials) heatmap")
-    st.plotly_chart(_plotly_dark(fig_hm, height=520), use_container_width=True)
+    if not df_hm.empty:
+        pivot = df_hm.pivot_table(index="area_id", columns="ta", values="trials", aggfunc="sum", fill_value=0)
+        pivot.index = [names.get(i, i) for i in pivot.index]
+        fig_hm = px.imshow(
+            np.log1p(pivot),
+            aspect="auto",
+            color_continuous_scale="YlOrRd",
+            title="Where each biomarker area is being tested — log(1 + trials)",
+        )
+        fig_hm.update_xaxes(tickangle=-30)
+        st.plotly_chart(
+            style_plotly(fig_hm, height=540, margin=dict(l=220, r=30, t=50, b=100)),
+            use_container_width=True,
+            config={"displayModeBar": False},
+        )
 
 elif page == "Global":
     st.header("Global trial footprint")
@@ -480,18 +471,26 @@ elif page == "Global":
     df_prev = pd.DataFrame([r for r in data["countries_prev"] if r["area_id"] in keep])
     tot_now = df_now.groupby("country", as_index=False)["trials"].sum().rename(columns={"trials": "trials_now"})
     tot_prev = df_prev.groupby("country", as_index=False)["trials"].sum().rename(columns={"trials": "trials_prev"})
-    merged = tot_now.merge(tot_prev, on="country", how="left").fillna(0)
-    merged = merged.sort_values("trials_now", ascending=False)
+    merged = tot_now.merge(tot_prev, on="country", how="left").fillna(0).sort_values("trials_now", ascending=False)
 
     fig_map = px.choropleth(
         merged,
         locations="country",
         locationmode="country names",
         color="trials_now",
-        color_continuous_scale="Tealgrn",
+        color_continuous_scale=[[0.0, "#0B1F30"], [0.45, "#0E7490"], [1.0, "#2FC6DA"]],
         title=f"Clinical trial locations ({WS_FROM}–{WS_TO})",
     )
-    st.plotly_chart(_plotly_dark(fig_map, height=430), use_container_width=True)
+    fig_map.update_geos(
+        bgcolor="rgba(0,0,0,0)",
+        landcolor="#0B1524",
+        oceancolor="rgba(4,8,15,0)",
+        lakecolor="rgba(4,8,15,0)",
+        coastlinecolor="rgba(120,200,220,0.25)",
+        countrycolor="rgba(120,200,220,0.18)",
+        showframe=False,
+    )
+    st.plotly_chart(style_plotly(fig_map, height=460), use_container_width=True, config={"displayModeBar": False})
 
     fig_bar = px.bar(
         merged.head(12),
@@ -499,8 +498,9 @@ elif page == "Global":
         y=["trials_prev", "trials_now"],
         barmode="group",
         title=f"Previous ({PREV_FROM}–{PREV_TO}) vs current ({WS_FROM}–{WS_TO})",
+        color_discrete_sequence=["#475569", "#1FB5C9"],
     )
-    st.plotly_chart(_plotly_dark(fig_bar, height=380), use_container_width=True)
+    st.plotly_chart(style_plotly(fig_bar, height=380), use_container_width=True, config={"displayModeBar": False})
 
 elif page == "Gaps":
     st.header("Research white space (literature vs. trials)")
@@ -514,13 +514,17 @@ elif page == "Gaps":
         hover_data=["area", "disease", "gap"],
         log_x=True,
         log_y=True,
-        title="PubMed papers vs ClinicalTrials.gov trials (top quartile gap = candidate)",
+        color_discrete_map={True: "#F3A712", False: "#1FB5C9"},
+        title="PubMed papers vs ClinicalTrials.gov trials (top quartile gap = amber candidate)",
     )
-    st.plotly_chart(_plotly_dark(fig_ws, height=460), use_container_width=True)
-    st.dataframe(
-        df_ws[df_ws["candidate"]].sort_values("gap", ascending=False)[["area", "disease", "pubs", "trials", "gap"]],
-        use_container_width=True,
-        hide_index=True,
+    st.plotly_chart(style_plotly(fig_ws, height=470), use_container_width=True, config={"displayModeBar": False})
+    cands = df_ws[df_ws["candidate"]].sort_values("gap", ascending=False)
+    render_html_table(
+        ["Biomarker area", "Disease", "Papers", "Trials", "Gap score"],
+        [
+            [html.escape(r["area"]), html.escape(r["disease"]), f"{int(r['pubs']):,}", f"{int(r['trials']):,}", f"{r['gap']:.2f}"]
+            for _, r in cands.iterrows()
+        ],
     )
 
 elif page == "Pipeline":
@@ -528,8 +532,16 @@ elif page == "Pipeline":
     df_p = pd.DataFrame([p for p in data["pipeline"] if p["area_id"] in keep])
     by_phase = df_p.groupby(["area_id", "phase"], as_index=False)["trials"].sum()
     by_phase["area"] = by_phase["area_id"].map(lambda x: names.get(x, x))
-    fig_p = px.bar(by_phase, y="area", x="trials", color="phase", orientation="h", title="Active pipeline by phase")
-    st.plotly_chart(_plotly_dark(fig_p, height=520), use_container_width=True)
+    fig_p = px.bar(
+        by_phase,
+        y="area",
+        x="trials",
+        color="phase",
+        orientation="h",
+        title="Active pipeline by phase",
+        color_discrete_sequence=["#1FB5C9", "#A78BFA", "#F3A712", "#21C372", "#E4572E"],
+    )
+    st.plotly_chart(style_plotly(fig_p, height=520, margin=dict(l=210, r=20, t=45, b=40)), use_container_width=True, config={"displayModeBar": False})
 
     st.subheader("Phase 2/3 biomarker de-risking")
     df_dr = pd.DataFrame(data["derisk_disease"])
@@ -538,10 +550,22 @@ elif page == "Pipeline":
         x="disease",
         y=["stratified_term_pct", "unstratified_term_pct"],
         barmode="group",
-        title="Phase 2/3 termination rate: biomarker-stratified vs unstratified",
+        title="Phase 2/3 termination rate: biomarker-stratified vs unstratified (%)",
+        color_discrete_sequence=["#21C372", "#E4572E"],
     )
-    st.plotly_chart(_plotly_dark(fig_dr, height=380), use_container_width=True)
-    st.dataframe(df_dr, use_container_width=True, hide_index=True)
+    st.plotly_chart(style_plotly(fig_dr, height=380), use_container_width=True, config={"displayModeBar": False})
+    render_html_table(
+        ["Disease", "Stratified term %", "Unstratified term %", "Attrition lift (pp)"],
+        [
+            [
+                html.escape(r["disease"]),
+                f"{r['stratified_term_pct']:.1f}%",
+                f"{r['unstratified_term_pct']:.1f}%",
+                f"{r['derisk_lift_pp']:+.1f} pp",
+            ]
+            for _, r in df_dr.iterrows()
+        ],
+    )
 
 elif page == "Targets & Bio":
     st.header("Targets, Knowledge Graph, Validity Index & Ontology")
@@ -550,7 +574,17 @@ elif page == "Targets & Bio":
     spec_classes = ["All"] + sorted({a["specimen_class"] for a in ONTOLOGY.get("areas", [])})
     spec_filter = col_b.selectbox("Ontology specimen class", spec_classes)
 
-    st.plotly_chart(_build_knowledge_graph_fig(scope, spec_filter), use_container_width=True)
+    area_ont_map = {a["area_id"]: a for a in ONTOLOGY.get("areas", [])}
+    bt_filtered = [b for b in data["bio_targets"] if b["area_id"] in keep]
+    render_knowledge_graph_svg(
+        bt_filtered,
+        cdx_map,
+        names,
+        SHORT,
+        area_ont_map,
+        area_filter=scope,
+        specimen_filter=spec_filter,
+    )
 
     jsonld_doc = build_ontology_jsonld(data, config)
     st.download_button(
@@ -562,21 +596,37 @@ elif page == "Targets & Bio":
 
     tab_val, tab_targets, tab_ont = st.tabs(["Validity Index & CDx", "Open Targets Genes", "Ontology Normalizer (OLS4)"])
     with tab_val:
-        df_v = pd.DataFrame([v for v in data["validity_scores"] if v["area_id"] in keep]).sort_values(
-            "validity_score", ascending=False
-        )
-        st.dataframe(
-            df_v[["name", "primary_cou", "specimen", "assay", "cdx_tier", "validity_score", "qualification_stage"]],
-            use_container_width=True,
-            hide_index=True,
+        val_rows = sorted([v for v in data["validity_scores"] if v["area_id"] in keep], key=lambda x: -x["validity_score"])
+        render_html_table(
+            ["Biomarker area", "Context-of-Use", "Specimen", "Assay", "CDx tier", "Validity", "Stage"],
+            [
+                [
+                    f"<strong>{html.escape(v['name'])}</strong>",
+                    html.escape(v["primary_cou"]),
+                    html.escape(v["specimen"]),
+                    html.escape(v["assay"]),
+                    html.escape(v["cdx_tier"]),
+                    render_progress_html(v["validity_score"], 100.0, f"{v['validity_score']:.0f}"),
+                    render_stage_badge_html(v["qualification_stage"]),
+                ]
+                for v in val_rows
+            ],
         )
     with tab_targets:
-        df_bt = pd.DataFrame([b for b in data["bio_targets"] if b["area_id"] in keep])
-        df_bt["area"] = df_bt["area_id"].map(lambda x: names.get(x, x))
-        st.dataframe(
-            df_bt[["area", "gene_symbol", "ensembl_id", "ot_score", "max_drug_stage", "top_pathway", "approved_drugs"]],
-            use_container_width=True,
-            hide_index=True,
+        render_html_table(
+            ["Area", "Gene", "Ensembl ID", "OT score", "Max stage", "Top pathway", "Approved drugs"],
+            [
+                [
+                    html.escape(names.get(b["area_id"], b["area_id"])),
+                    f"<strong>{html.escape(b['gene_symbol'])}</strong>",
+                    html.escape(str(b.get("ensembl_id", "—"))),
+                    f"{float(b.get('ot_score', 0)):.2f}",
+                    html.escape(str(b.get("max_drug_stage", "—"))),
+                    html.escape(str(b.get("top_pathway", "—"))),
+                    html.escape(str(b.get("approved_drugs", "None"))),
+                ]
+                for b in bt_filtered
+            ],
         )
     with tab_ont:
         st.caption("Normalize any disease, synonym, gene, or CURIE via local registry + live EMBL-EBI OLS4 API.")
@@ -586,9 +636,9 @@ elif page == "Targets & Bio":
                 st.session_state.ols_result = lookup_ontology_ols4(ont_q.strip(), ONTOLOGY)
         res = st.session_state.ols_result
         if res:
-            st.success(f"Source: {res['source']}")
+            render_callout(f"<strong>Source:</strong> {html.escape(res['source'])}", kind="success")
             if res["local"]["resolved_labels"]:
-                pills = "".join(f'<span class="cou-pill">{lbl}</span>' for lbl in res["local"]["resolved_labels"])
+                pills = "".join(f'<span class="cou-pill">{html.escape(lbl)}</span>' for lbl in res["local"]["resolved_labels"])
                 st.markdown(f"**Local matches:** {pills}", unsafe_allow_html=True)
             if res["remote_hits"]:
                 st.dataframe(pd.DataFrame(res["remote_hits"]), use_container_width=True, hide_index=True)
@@ -605,17 +655,37 @@ elif page == "Explorer":
     aid = next(k for k, v in names.items() if v == sel_name)
     s_row = next(s for s in scores if s["area_id"] == aid)
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Momentum", f"{s_row['momentum']:.0f}/100")
-    c2.metric("Maturity", f"{s_row['maturity']:.0f}/100")
-    c3.metric(f"Trials ({LAST_YEAR-4}–{LAST_YEAR})", f"{s_row['trials_last5']:,}")
-    c4.metric("2030 forecast", f"~{s_row['forecast_2030']:.0f}/yr")
+    render_metrics_grid(
+        [
+            ("Momentum", f"{s_row['momentum']:.0f}/100"),
+            ("Maturity", f"{s_row['maturity']:.0f}/100"),
+            (f"Trials ({LAST_YEAR-4}–{LAST_YEAR})", f"{int(s_row['trials_last5']):,}"),
+            ("2030 forecast", f"~{s_row['forecast_2030']:.0f}/yr"),
+        ],
+        cols=4,
+    )
 
     hist = sorted([c for c in data["counts"] if c["area_id"] == aid and c["metric"] == "trials_total"], key=lambda x: x["year"])
     fc = sorted([f for f in data["forecast"] if f["area_id"] == aid], key=lambda x: x["year"])
     fig_f = go.Figure()
-    fig_f.add_trace(go.Scatter(x=[h["year"] for h in hist], y=[h["value"] for h in hist], mode="lines+markers", name="Historical"))
-    fig_f.add_trace(go.Scatter(x=[f["year"] for f in fc], y=[f["forecast"] for f in fc], mode="lines+markers", name="Forecast", line=dict(dash="dash")))
+    fig_f.add_trace(
+        go.Scatter(
+            x=[h["year"] for h in hist],
+            y=[h["value"] for h in hist],
+            mode="lines+markers",
+            name="Historical",
+            line=dict(color="#1FB5C9", width=2.5),
+        )
+    )
+    fig_f.add_trace(
+        go.Scatter(
+            x=[f["year"] for f in fc],
+            y=[f["forecast"] for f in fc],
+            mode="lines+markers",
+            name="Forecast",
+            line=dict(color="#F3A712", width=2.2, dash="dash"),
+        )
+    )
     fig_f.add_trace(
         go.Scatter(
             x=[f["year"] for f in fc] + [f["year"] for f in reversed(fc)],
@@ -626,12 +696,24 @@ elif page == "Explorer":
             name="80% interval",
         )
     )
-    st.plotly_chart(_plotly_dark(fig_f, height=400), use_container_width=True)
+    st.plotly_chart(style_plotly(fig_f, height=410), use_container_width=True, config={"displayModeBar": False})
 
     st.subheader("Indexed PubMed & ClinicalTrials.gov evidence")
     ev = sorted([d for d in data["docs"] if d["area_id"] == aid], key=lambda x: -x["year"])
     if ev:
-        st.dataframe(pd.DataFrame(ev)[["source", "ref", "year", "title", "strong"]], use_container_width=True, hide_index=True)
+        render_html_table(
+            ["Source", "Ref", "Year", "Title", "Strong design"],
+            [
+                [
+                    html.escape(str(d["source"])),
+                    html.escape(str(d["ref"])),
+                    str(d["year"]),
+                    html.escape(str(d["title"])),
+                    "Yes" if d.get("strong") else "—",
+                ]
+                for d in ev
+            ],
+        )
     else:
         st.info("No indexed evidence records found for this area.")
 
@@ -653,7 +735,7 @@ elif page == "Chat":
             with st.chat_message(msg["role"]):
                 st.markdown(msg["content"])
                 if msg.get("ontology_terms"):
-                    pills = "".join(f'<span class="cou-pill">{lbl}</span>' for lbl in msg["ontology_terms"])
+                    pills = "".join(f'<span class="cou-pill">{html.escape(lbl)}</span>' for lbl in msg["ontology_terms"])
                     st.markdown(f"Ontology resolved: {pills}", unsafe_allow_html=True)
                 if msg.get("sources"):
                     with st.expander(f"Sources ({len(msg['sources'])})"):
@@ -715,11 +797,15 @@ elif page == "Chat":
 
         cg_res = st.session_state.cg_result
         if cg_res:
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Decoder dataset", cg_res["decoder_dataset"])
-            m2.metric("Gene count", f"{cg_res['decoder_gene_count']:,}")
-            m3.metric("CDx tier", cg_res["cdx_tier"])
-            m4.metric("Attrition diff", f"{cg_res['derisk_lift_pp']:+.1f} pp" if cg_res["derisk_lift_pp"] is not None else "—")
+            render_metrics_grid(
+                [
+                    ("Decoder dataset", cg_res["decoder_dataset"]),
+                    ("Gene count", f"{cg_res['decoder_gene_count']:,}"),
+                    ("CDx tier", cg_res["cdx_tier"]),
+                    ("Attrition diff", f"{cg_res['derisk_lift_pp']:+.1f} pp" if cg_res["derisk_lift_pp"] is not None else "—"),
+                ],
+                cols=4,
+            )
             if cg_res["mean_shift_genes"]:
                 st.dataframe(pd.DataFrame(cg_res["mean_shift_genes"]), use_container_width=True, hide_index=True)
             st.code(cg_res["prompt"], language="text")
@@ -730,5 +816,9 @@ elif page == "Chat":
                 mime="text/x-python",
             )
 
-st.divider()
-st.caption("Biomarker Radar · research-support prototype built on public ClinicalTrials.gov, PubMed, Open Targets & EMBL-EBI OLS4 data · not clinical advice")
+st.markdown('<div class="br-navline"></div>', unsafe_allow_html=True)
+st.markdown(
+    '<div class="br-caption">Biomarker Radar · research-support prototype built on public ClinicalTrials.gov, PubMed, '
+    'Open Targets &amp; EMBL-EBI OLS4 data · not clinical advice</div>',
+    unsafe_allow_html=True,
+)
