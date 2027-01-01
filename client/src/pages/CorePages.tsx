@@ -66,6 +66,7 @@ export function OverviewPage({
   tas,
   themes,
   onNavigate,
+  onOpenCellGemma,
 }: {
   scores: AreaScoreRow[];
   data: RadarData;
@@ -74,6 +75,7 @@ export function OverviewPage({
   tas: TaScoreRow[];
   themes: ThemeScoreRow[];
   onNavigate: (page: string) => void;
+  onOpenCellGemma: (areaId?: string) => void;
 }) {
   const trialsAnalysed = data.counts
     .filter((c) => c.metric === "trials_total")
@@ -117,6 +119,12 @@ export function OverviewPage({
       <div className="hero-actions">
         <button className="st-btn primary" onClick={() => onNavigate("Rankings")}>
           Explore the rankings →
+        </button>
+        <button className="st-btn" onClick={() => onNavigate("Targets & Bio")}>
+          Targets &amp; Bio
+        </button>
+        <button className="st-btn" onClick={() => onOpenCellGemma()}>
+          CellGemma Lab
         </button>
         <button className="st-btn" onClick={() => onNavigate("Ask the Radar")}>
           Ask the Radar

@@ -425,6 +425,11 @@ export function App() {
               tas={tas}
               themes={themes}
               onNavigate={setPage}
+              onOpenCellGemma={(areaId) => {
+                if (areaId) setLastArea(areaId);
+                setChatTab("cellgemma");
+                setPage("Ask the Radar");
+              }}
             />
           )}
           {page === "Key insights" && (
