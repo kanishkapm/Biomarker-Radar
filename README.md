@@ -23,8 +23,6 @@
 > streamlit run streamlit_app.py
 > ```
 > See [`STREAMLIT_DEPLOY.md`](STREAMLIT_DEPLOY.md) for Streamlit Community Cloud setup.
->
-> **Free TypeScript hosting (no AI Studio billing):** Push this repo to GitHub and connect it on [render.com](https://render.com) → **New Blueprint** (it automatically detects `render.yaml`, builds with `npm install && npm run build`, and serves the full-stack app at a free public URL).
 
 ---
 
