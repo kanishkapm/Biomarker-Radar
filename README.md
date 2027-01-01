@@ -6,15 +6,16 @@
 [![Open Targets v4](https://img.shields.io/badge/Open_Targets-v4_GraphQL-0B6EFD?style=flat-square)](https://platform.opentargets.org/)
 [![CellGemma E4B](https://img.shields.io/badge/Hugging_Face-cellgemma--e4b-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/google/cellgemma-e4b)
 [![Streamlit App](https://img.shields.io/badge/Streamlit-Live_App-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app/)
+[![AI Studio App](https://img.shields.io/badge/AI_Studio-App_Link-1FB5C9?style=flat-square)](https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app)
 
 **Biomarker Radar** is an open-data translational biomarker intelligence platform available in **both Python (Streamlit) and TypeScript (`Express` + `React 19` + `Vite` + `Plotly.js`)**. It tracks **17 clinical biomarker areas** across **8 major diseases** and **16 countries**, combining percentile-ranked momentum/maturity scoring, out-of-sample 2030 clinical trial forecasts, a **5-layer biomedical Knowledge Graph**, live **Open Targets / ClinicalTrials.gov / Europe PMC / openFDA PMA** enrichment, **CellGemma (`google/cellgemma-e4b`)** perturbation baselines, and citation-grounded **Ask the Radar** Q&A.
 
-## Live App & Usage
+## Live Apps
 
-| Edition | How to Open | Stack |
+| Edition | Link | Stack |
 |---|---|---|
 | **Streamlit Cloud (Python — Live & Free)** | [biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app](https://biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app/) | `streamlit_app.py`, `streamlit_theme.py`, `radar_engine.py` |
-| **TypeScript / React (Run from GitHub)** | `git clone` → `npm install && npm run dev` (see [Getting Started](#getting-started)) | React 19, Express 5, Vite, Plotly.js |
+| **Google AI Studio (TypeScript)** | [ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app](https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app) | React 19, Express 5, Vite, Plotly.js |
 
 > **Tip:** To run the **Python / Streamlit** edition locally:
 > ```bash
@@ -22,6 +23,8 @@
 > streamlit run streamlit_app.py
 > ```
 > See [`STREAMLIT_DEPLOY.md`](STREAMLIT_DEPLOY.md) for Streamlit Community Cloud setup.
+>
+> **Free TypeScript hosting (no AI Studio billing):** Push this repo to GitHub and connect it on [render.com](https://render.com) → **New Blueprint** (it automatically detects `render.yaml`, builds with `npm install && npm run build`, and serves the full-stack app at a free public URL).
 
 ---
 
