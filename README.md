@@ -5,9 +5,24 @@
 [![Express 5](https://img.shields.io/badge/Express-5-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com/)
 [![Open Targets v4](https://img.shields.io/badge/Open_Targets-v4_GraphQL-0B6EFD?style=flat-square)](https://platform.opentargets.org/)
 [![CellGemma E4B](https://img.shields.io/badge/Hugging_Face-cellgemma--e4b-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://huggingface.co/google/cellgemma-e4b)
-[![Live App](https://img.shields.io/badge/Live_Demo-Launch_App-1FB5C9?style=flat-square)](https://ais-dev-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app)
+[![Streamlit App](https://img.shields.io/badge/Streamlit-Live_App-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app/)
+[![AI Studio App](https://img.shields.io/badge/AI_Studio-Live_App-1FB5C9?style=flat-square)](https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app)
 
-**Biomarker Radar** is an open-data translational biomarker intelligence platform built in TypeScript (`Express` + `React 19` + `Vite` + `Plotly.js`). It tracks **17 clinical biomarker areas** across **8 major diseases** and **16 countries**, combining percentile-ranked momentum/maturity scoring, out-of-sample 2030 clinical trial forecasts, a **5-layer biomedical Knowledge Graph**, live **Open Targets / ClinicalTrials.gov / Europe PMC / openFDA PMA** enrichment, **CellGemma (`google/cellgemma-e4b`)** perturbation baselines, and citation-grounded **Ask the Radar** Q&A.
+**Biomarker Radar** is an open-data translational biomarker intelligence platform available in **both Python (Streamlit) and TypeScript (`Express` + `React 19` + `Vite` + `Plotly.js`)**. It tracks **17 clinical biomarker areas** across **8 major diseases** and **16 countries**, combining percentile-ranked momentum/maturity scoring, out-of-sample 2030 clinical trial forecasts, a **5-layer biomedical Knowledge Graph**, live **Open Targets / ClinicalTrials.gov / Europe PMC / openFDA PMA** enrichment, **CellGemma (`google/cellgemma-e4b`)** perturbation baselines, and citation-grounded **Ask the Radar** Q&A.
+
+## Live Apps
+
+| Edition | Link | Stack |
+|---|---|---|
+| **Streamlit Cloud (Python)** | [biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app](https://biomarker-radar-ayfzdb4qq8jm5u89jfxoo8.streamlit.app/) | `streamlit_app.py`, `streamlit_theme.py`, `radar_engine.py` |
+| **Google AI Studio (TypeScript)** | [Open AI Studio App](https://ais-pre-7qvvfpercssloxp3p4jkmv-958369721779.asia-northeast1.run.app) | React 19, Express 5, Vite, Plotly.js |
+
+> **Tip:** To run the **Python / Streamlit** edition locally:
+> ```bash
+> pip install -r requirements.txt
+> streamlit run streamlit_app.py
+> ```
+> See [`STREAMLIT_DEPLOY.md`](STREAMLIT_DEPLOY.md) for Streamlit Community Cloud setup.
 
 ---
 
@@ -178,6 +193,13 @@ client/
       CorePages.tsx           Overview, Key insights, Rankings, Pipeline, Targets & Bio
       AnalyticsPages.tsx      Therapeutic areas, Area explorer, Compare areas, Global activity, White space
       ChatCopilotPage.tsx     Ask the Radar (Grounded Q&A), Strategy Copilot & CellGemma Lab
+streamlit_app.py              Python / Streamlit edition dashboard (all 11 views, matching dark bioluminescent UI)
+streamlit_theme.py            Streamlit CSS theme, glass tables, collision-free QuadrantChart & SVG Knowledge Graph
+radar_engine.py               Pure-Python scoring, ontology expansion, OLS4 lookup, Q&A & CellGemma engine
+streamlit_data.json           Pre-exported baseline dataset snapshot used by Streamlit
+.streamlit/config.toml        Streamlit dark bioluminescent theme colors
+requirements.txt              Python dependencies for Streamlit Community Cloud
+STREAMLIT_DEPLOY.md           Step-by-step Streamlit deployment guide
 ```
 
 ---
